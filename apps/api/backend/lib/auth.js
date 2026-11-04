@@ -1,8 +1,19 @@
 import crypto from 'crypto';
+import bcrypt from 'bcryptjs';
 
-const AUTH_SECRET = process.env.AUTH_SECRET || crypto.randomBytes(32).toString('hex');
+const configuredSecret = String(process.env.AUTH_SECRET || '').trim();
+if (!configuredSecret) {
+  throw new Error('AUTH_SECRET must be configured before starting the API.');
+}
+if (Buffer.byteLength(configuredSecret, 'utf8') < 32) {
+  throw new Error('AUTH_SECRET must contain at least 32 bytes.');
+}
+
+const AUTH_SECRET = configuredSecret;
 const PASSWORD_ALGORITHM = 'scrypt';
 const PASSWORD_KEY_LENGTH = 64;
+const PASSWORD_COST = 12;
+const TOKEN_LIFETIME_SECONDS = 12 * 60 * 60;
 
 function base64urlEncode(value) {
   return Buffer.from(value).toString('base64url');
@@ -13,14 +24,16 @@ function base64urlDecode(value) {
 }
 
 export function hashPassword(password) {
-  const salt = crypto.randomBytes(16).toString('hex');
-  const derivedKey = crypto.scryptSync(password, salt, PASSWORD_KEY_LENGTH).toString('hex');
-  return `${PASSWORD_ALGORITHM}$${salt}$${derivedKey}`;
+  return bcrypt.hashSync(password, PASSWORD_COST);
 }
 
 export function verifyPassword(password, storedValue) {
   if (!storedValue) {
     return false;
+  }
+
+  if (/^\$2[aby]\$/.test(String(storedValue))) {
+    return bcrypt.compareSync(password, storedValue);
   }
 
   const [algorithm, salt, storedKey] = String(storedValue).split('$');
@@ -40,21 +53,25 @@ export function verifyPassword(password, storedValue) {
 }
 
 export function createAuthToken(user) {
+  const issuedAt = Math.floor(Date.now() / 1000);
   const payload = {
     sub: String(user.id),
     email: user.email,
     name: user.name,
     role: user.role,
-    exp: Date.now() + 1000 * 60 * 60 * 24 * 7,
+    iat: issuedAt,
+    exp: issuedAt + TOKEN_LIFETIME_SECONDS,
   };
 
+  const encodedHeader = base64urlEncode(JSON.stringify({ alg: 'HS256', typ: 'JWT' }));
   const encodedPayload = base64urlEncode(JSON.stringify(payload));
+  const signingInput = `${encodedHeader}.${encodedPayload}`;
   const signature = crypto
     .createHmac('sha256', AUTH_SECRET)
-    .update(encodedPayload)
+    .update(signingInput)
     .digest('base64url');
 
-  return `${encodedPayload}.${signature}`;
+  return `${signingInput}.${signature}`;
 }
 
 export function verifyAuthToken(token) {
@@ -62,14 +79,23 @@ export function verifyAuthToken(token) {
     return null;
   }
 
-  const [encodedPayload, signature] = String(token).split('.');
-  if (!encodedPayload || !signature) {
+  const [encodedHeader, encodedPayload, signature] = String(token).split('.');
+  if (!encodedHeader || !encodedPayload || !signature) {
     return null;
   }
 
+  let header;
+  try {
+    header = JSON.parse(base64urlDecode(encodedHeader));
+  } catch {
+    return null;
+  }
+  if (header.alg !== 'HS256' || header.typ !== 'JWT') return null;
+
+  const signingInput = `${encodedHeader}.${encodedPayload}`;
   const expectedSignature = crypto
     .createHmac('sha256', AUTH_SECRET)
-    .update(encodedPayload)
+    .update(signingInput)
     .digest('base64url');
 
   const signatureBuffer = Buffer.from(signature);
@@ -81,7 +107,7 @@ export function verifyAuthToken(token) {
 
   try {
     const payload = JSON.parse(base64urlDecode(encodedPayload));
-    if (!payload.exp || Date.now() > payload.exp) {
+    if (!Number.isFinite(payload.exp) || Math.floor(Date.now() / 1000) >= payload.exp) {
       return null;
     }
 

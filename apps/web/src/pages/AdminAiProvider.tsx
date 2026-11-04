@@ -23,8 +23,12 @@ type ProviderFlag = {
 };
 
 type ProviderStatus = {
+  actor: string;
+  actorType: string;
   mode: string;
   connected: boolean;
+  lastSeenAt: string | null;
+  statusCheckedAt: string;
   responseSource: string;
   externalRequestsTracked: boolean;
   curatedLinks: number;
@@ -123,6 +127,8 @@ export default function AdminAiProvider() {
               <p>{provider.responseSource}. StudyLink AI currently uses course guidance and curated resources in the app; it does not call an external model or provider.</p>
               <div className="dashboard-detail-grid">
                 <StatusRow label="Provider gateway" value={provider.connected ? 'Configured' : 'No external gateway configured'} />
+                <StatusRow label="Provider last seen" value={provider.lastSeenAt ? new Date(provider.lastSeenAt).toLocaleString() : 'Never connected'} />
+                <StatusRow label="Status last checked" value={new Date(provider.statusCheckedAt).toLocaleString()} />
                 <StatusRow label="Response mode" value={provider.mode} />
                 <StatusRow label="Student prompt privacy" value="No student prompt is sent to an external provider" />
                 <StatusRow label="External AI request analytics" value={provider.externalRequestsTracked ? 'Available' : 'Not applicable; no provider connection'} />

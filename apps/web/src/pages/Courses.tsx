@@ -94,27 +94,35 @@ function Courses() {
         />
 
         <section className="workspace-toolbar library-toolbar">
-          <input
-            type="text"
-            value={searchTerm}
-            onChange={(event) => setSearchTerm(event.target.value)}
-            placeholder="Search by course, school, program, or support topic"
-            className="search-input"
-            aria-label="Search courses by course, school, program, or support topic"
-          />
-          <select value={selectedSchool} onChange={(event) => {
-            setSelectedSchool(event.target.value);
-            setSelectedProgram('All programs');
-          }} className="filter-select" aria-label="Filter courses by school">
-            {schools.map((school) => (
-              <option key={school} value={school}>{school}</option>
-            ))}
-          </select>
-          <select value={selectedProgram} onChange={(event) => setSelectedProgram(event.target.value)} className="filter-select" aria-label="Filter courses by program">
-            {programs.map((program) => (
-              <option key={program} value={program}>{program}</option>
-            ))}
-          </select>
+          <label className="form-group">
+            Search courses
+            <input
+              type="text"
+              value={searchTerm}
+              onChange={(event) => setSearchTerm(event.target.value)}
+              placeholder="Search by course, school, program, or support topic"
+              className="search-input"
+            />
+          </label>
+          <label className="form-group">
+            School
+            <select value={selectedSchool} onChange={(event) => {
+              setSelectedSchool(event.target.value);
+              setSelectedProgram('All programs');
+            }} className="filter-select">
+              {schools.map((school) => (
+                <option key={school} value={school}>{school}</option>
+              ))}
+            </select>
+          </label>
+          <label className="form-group">
+            Programme
+            <select value={selectedProgram} onChange={(event) => setSelectedProgram(event.target.value)} className="filter-select">
+              {programs.map((program) => (
+                <option key={program} value={program}>{program}</option>
+              ))}
+            </select>
+          </label>
         </section>
 
         {loading ? (

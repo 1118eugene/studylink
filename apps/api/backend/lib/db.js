@@ -6,7 +6,6 @@ import { fileURLToPath } from 'url';
 const { Pool } = pg;
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
-const seedDataPath = path.resolve(__dirname, '..', 'data.json');
 const DATA_PATH = path.resolve(
   process.env.STUDYLINK_DATA_PATH || path.resolve(__dirname, '..', 'data.local.json'),
 );
@@ -142,6 +141,7 @@ const defaultLocalState = {
   content_reports: [],
   audit_logs: [],
   notifications: [],
+  ai_interactions: [],
 };
 
 function normalizeLocalState(raw) {
@@ -203,6 +203,7 @@ function normalizeLocalState(raw) {
   state.content_reports = state.content_reports || [];
   state.audit_logs = state.audit_logs || [];
   state.notifications = state.notifications || [];
+  state.ai_interactions = state.ai_interactions || [];
 
   return state;
 }
@@ -217,9 +218,7 @@ function loadLocalData() {
 
   }
 
-  const initial = fs.existsSync(seedDataPath)
-    ? normalizeLocalState(JSON.parse(fs.readFileSync(seedDataPath, 'utf-8')))
-    : normalizeLocalState(defaultLocalState);
+  const initial = normalizeLocalState(defaultLocalState);
   saveLocalData(initial);
   return initial;
 }
@@ -245,6 +244,9 @@ function publicUser(user) {
     bio: user.bio || '',
     program: user.program || '',
     is_suspended: Boolean(user.is_suspended),
+    status: user.status || (user.is_suspended ? 'suspended' : 'active'),
+    failed_login_count: Number(user.failed_login_count) || 0,
+    locked_until: user.locked_until || null,
     profile_visibility: user.profile_visibility || 'members',
     notification_preferences: user.notification_preferences || { groups: true, sessions: true, moderation: true },
     password_hash: user.password_hash || '',
@@ -443,6 +445,12 @@ async function localQuery(text, params = []) {
     return localRows(user ? [publicUser(user)] : []);
   }
 
+  if (sql.includes('select count(*) as count from users where role = $1')) {
+    return localRows([{
+      count: localState.users.filter((user) => (user.role || 'student') === params[0]).length,
+    }]);
+  }
+
   if (sql.includes('from group_enrollments where group_id = $1 and user_id = $2 limit 1')) {
     const group = findGroup(params[0]);
     const member = (group?.enrollments || []).some((entry) => Number(entry.user_id) === Number(params[1]));
@@ -461,6 +469,7 @@ async function localQuery(text, params = []) {
       email: user.email,
       role: user.role,
       is_suspended: Boolean(user.is_suspended),
+      status: user.status || (user.is_suspended ? 'suspended' : 'active'),
       created_at: user.created_at || null,
     })));
   }
@@ -469,6 +478,55 @@ async function localQuery(text, params = []) {
     const user = findUser(params[1]);
     if (user) {
       user.is_suspended = Boolean(params[0]);
+      saveEnrollments();
+    }
+    return localRows(user ? [{ id: user.id }] : []);
+  }
+
+  if (sql.startsWith('update users set is_suspended = $1, status = $2 where id = $3')) {
+    const user = findUser(params[2]);
+    if (user) {
+      user.is_suspended = Boolean(params[0]);
+      user.status = params[1];
+      saveEnrollments();
+    }
+    return localRows(user ? [{ id: user.id }] : []);
+  }
+
+  if (sql.startsWith('update users set failed_login_count = $1, locked_until = $2 where id = $3')) {
+    const user = findUser(params[2]);
+    if (user) {
+      user.failed_login_count = Number(params[0]) || 0;
+      user.locked_until = params[1] || null;
+      saveEnrollments();
+    }
+    return localRows(user ? [{ id: user.id }] : []);
+  }
+
+  if (sql.startsWith('update users set failed_login_count = 0, locked_until = null where id = $1')) {
+    const user = findUser(params[0]);
+    if (user) {
+      user.failed_login_count = 0;
+      user.locked_until = null;
+      saveEnrollments();
+    }
+    return localRows(user ? [{ id: user.id }] : []);
+  }
+
+  if (sql.startsWith('update users set is_suspended = $1, status = $2 where id = $3')) {
+    const user = findUser(params[2]);
+    if (user) {
+      user.is_suspended = Boolean(params[0]);
+      user.status = params[1];
+      saveEnrollments();
+    }
+    return localRows(user ? [{ id: user.id }] : []);
+  }
+
+  if (sql.startsWith('update users set role = $1 where id = $2')) {
+    const user = findUser(params[1]);
+    if (user) {
+      user.role = params[0];
       saveEnrollments();
     }
     return localRows(user ? [{ id: user.id }] : []);
@@ -484,6 +542,10 @@ async function localQuery(text, params = []) {
       program: params[4] || '',
       role: 'student',
       is_suspended: false,
+      status: 'active',
+      failed_login_count: 0,
+      locked_until: null,
+      status: 'active',
       profile_visibility: 'members',
       notification_preferences: { groups: true, sessions: true, moderation: true },
     };
@@ -601,9 +663,29 @@ async function localQuery(text, params = []) {
       entity_id: String(params[2]),
       action: params[3],
       payload: params[4],
+      module: params[5] || null,
+      description: params[6] || null,
+      ip_address: params[7] || null,
+      module: params[5] || null,
+      description: params[6] || null,
+      ip_address: params[7] || null,
       created_at: new Date().toISOString(),
     };
     localState.audit_logs.push(entry);
+    saveEnrollments();
+    return localRows([{ ...entry }]);
+  }
+
+  if (sql.startsWith('insert into ai_interactions')) {
+    const entry = {
+      id: nextId(localState.ai_interactions),
+      user_id: params[0] == null ? null : Number(params[0]),
+      course_code: params[1] || null,
+      prompt_summary: params[2] || '',
+      status: params[3] || 'ok',
+      created_at: new Date().toISOString(),
+    };
+    localState.ai_interactions.push(entry);
     saveEnrollments();
     return localRows([{ ...entry }]);
   }
@@ -906,16 +988,43 @@ async function localQuery(text, params = []) {
     return localRows([]);
   }
 
-  if (sql.includes('from resources r order by r.created_at desc, r.id desc')) {
-    return localRows(localState.resources.map((resource) => ({
+  if (sql.includes('from resources r') && sql.includes('order by r.created_at desc, r.id desc')) {
+    return localRows(localState.resources
+      .filter((resource) => !params[0] || String(resource.course_code || '').toLowerCase() === String(params[0]).toLowerCase())
+      .map((resource) => ({
       ...resource,
+      uploader_name: findUser(resource.created_by_user_id)?.full_name || null,
       download_count: resource.enrollments?.length || 0,
-    })));
+      })));
   }
 
-  if (sql.includes('from resources r where r.id = $1 limit 1')) {
+  if (sql.includes('from resources r left join users u on u.id = r.created_by_user_id where r.id = $1 limit 1')) {
     const resource = findResource(params[0]);
-    return localRows(resource ? [{ ...resource, download_count: resource.enrollments?.length || 0 }] : []);
+    return localRows(resource ? [{
+      ...resource,
+      uploader_name: findUser(resource.created_by_user_id)?.full_name || null,
+      download_count: resource.enrollments?.length || 0,
+    }] : []);
+  }
+
+  if (sql.includes('from resources r join resource_enrollments re on re.resource_id = r.id left join users u on u.id = r.created_by_user_id where re.user_id = $1')) {
+    const resources = localState.resources
+      .filter((resource) => (resource.enrollments || []).some((entry) => Number(entry.user_id) === Number(params[0])))
+      .sort((left, right) => {
+        const leftAccess = Math.max(...(left.enrollments || [])
+          .filter((entry) => Number(entry.user_id) === Number(params[0]))
+          .map((entry) => new Date(entry.enrolledAt || 0).getTime()));
+        const rightAccess = Math.max(...(right.enrollments || [])
+          .filter((entry) => Number(entry.user_id) === Number(params[0]))
+          .map((entry) => new Date(entry.enrolledAt || 0).getTime()));
+        return rightAccess - leftAccess || Number(right.id) - Number(left.id);
+      })
+      .map((resource) => ({
+        ...resource,
+        uploader_name: findUser(resource.created_by_user_id)?.full_name || null,
+        download_count: resource.enrollments?.length || 0,
+      }));
+    return localRows(resources);
   }
 
   if (sql.includes('select owner_user_id from study_groups where id = $1 limit 1')) {
@@ -943,6 +1052,8 @@ function formatCourseSummary(course, viewerUserId) {
     id: course.id,
     code: course.code,
     category: course.category || 'General',
+    school: course.school || course.category || '',
+    program: course.program || '',
     title: course.title,
     description: course.description || '',
     image: course.image_url || '',
@@ -1005,6 +1116,7 @@ function formatLocalResourcePreview(resource) {
     audience: resource.audience || '',
     sourceNote: resource.source_note || '',
     courseCode: resource.course_code || '',
+    uploaderName: findUser(resource.created_by_user_id)?.full_name || '',
     downloads: resource.enrollments?.length || 0,
   };
 }
@@ -1019,6 +1131,8 @@ export async function listCourses(viewerUserId = null) {
   const result = await pool.query(
     `SELECT
       c.*,
+      s.name AS school_name,
+      p.name AS program_name,
       COALESCE(ec.enrolled_count, 0) AS enrolled_count,
       COALESCE(gc.group_count, 0) AS group_count,
       COALESCE(sc.session_count, 0) AS session_count,
@@ -1029,6 +1143,8 @@ export async function listCourses(viewerUserId = null) {
           AND current_enrollment.user_id = $1
       ) AS is_enrolled
      FROM courses c
+     LEFT JOIN programs p ON p.id = c.program_id
+     LEFT JOIN schools s ON s.id = p.school_id
      LEFT JOIN (
        SELECT course_id, COUNT(*) AS enrolled_count
        FROM course_enrollments
@@ -1053,6 +1169,8 @@ export async function listCourses(viewerUserId = null) {
     id: row.id,
     code: row.code,
     category: row.category || 'General',
+    school: row.school_name || row.category || '',
+    program: row.program_name || '',
     title: row.title,
     description: row.description || '',
     image: row.image_url || '',
@@ -1087,18 +1205,24 @@ export async function loadCourseDetails(identifier, viewerUserId = null) {
         return String(group?.course_code || '').toLowerCase() === String(course.code).toLowerCase();
       })
       .map((session) => formatLocalSessionPreview(session, viewerUserId));
+    const resources = localState.resources
+      .filter((resource) => String(resource.course_code || '').toLowerCase() === String(course.code).toLowerCase())
+      .map(formatLocalResourcePreview);
 
     return {
       ...formatCourseSummary(course, viewerUserId),
       students,
       groups,
       sessions,
+      resources,
     };
   }
 
   const courseResult = await pool.query(
     `SELECT
       c.*,
+      s.name AS school_name,
+      p.name AS program_name,
       COALESCE(ec.enrolled_count, 0) AS enrolled_count,
       COALESCE(gc.group_count, 0) AS group_count,
       COALESCE(sc.session_count, 0) AS session_count,
@@ -1109,6 +1233,8 @@ export async function loadCourseDetails(identifier, viewerUserId = null) {
           AND current_enrollment.user_id = $3
       ) AS is_enrolled
      FROM courses c
+     LEFT JOIN programs p ON p.id = c.program_id
+     LEFT JOIN schools s ON s.id = p.school_id
      LEFT JOIN (
        SELECT course_id, COUNT(*) AS enrolled_count
        FROM course_enrollments
@@ -1135,7 +1261,7 @@ export async function loadCourseDetails(identifier, viewerUserId = null) {
     return null;
   }
 
-  const [studentsResult, groupsResult, sessionsResult] = await Promise.all([
+  const [studentsResult, groupsResult, sessionsResult, resourcesResult, academicResourcesResult] = await Promise.all([
     pool.query(
       `SELECT
         u.id,
@@ -1173,12 +1299,38 @@ export async function loadCourseDetails(identifier, viewerUserId = null) {
        ORDER BY s.starts_at ASC NULLS LAST, s.id ASC;`,
       [course.code],
     ),
+    pool.query(
+      `SELECT r.id, r.title, r.resource_type, r.url, r.description, r.source_note, r.course_code,
+              u.full_name AS uploader_name
+       FROM resources r
+       LEFT JOIN users u ON u.id = r.created_by_user_id
+       WHERE lower(r.course_code) = lower($1)
+       ORDER BY r.created_at DESC, r.id DESC;`,
+      [course.code],
+    ),
+    pool.query(
+      `SELECT cr.id, cr.title, cr.resource_type, cr.url, cr.source_note, c.code AS course_code,
+              u.full_name AS uploader_name
+       FROM course_resources cr
+       JOIN courses c ON c.id = cr.course_id
+       LEFT JOIN users u ON u.id = cr.created_by_user_id
+       WHERE c.id = $1
+         AND NOT EXISTS (
+           SELECT 1 FROM resources r
+           WHERE lower(r.course_code) = lower(c.code)
+             AND lower(r.title) = lower(cr.title)
+         )
+       ORDER BY cr.created_at DESC, cr.id DESC;`,
+      [course.id],
+    ),
   ]);
 
   return {
     id: course.id,
     code: course.code,
     category: course.category || 'General',
+    school: course.school_name || course.category || '',
+    program: course.program_name || '',
     title: course.title,
     description: course.description || '',
     image: course.image_url || '',
@@ -1202,8 +1354,12 @@ export async function loadCourseDetails(identifier, viewerUserId = null) {
       name: row.name,
       course: row.course_name || '',
       courseCode: row.course_code || '',
+      goal: row.description || '',
+      rules: Array.isArray(row.group_rules) ? row.group_rules : [],
       meetingType: row.meeting_type || 'Hybrid',
       members: Number(row.member_count) || 0,
+      capacity: row.capacity ? Number(row.capacity) : null,
+      joinType: row.join_type || 'open',
       image: row.image_url || '',
       description: row.description || '',
       sessionCount: Number(row.session_count) || 0,
@@ -1221,6 +1377,16 @@ export async function loadCourseDetails(identifier, viewerUserId = null) {
       prepNotes: Array.isArray(row.prep_notes) ? row.prep_notes : [],
       attendanceRules: Array.isArray(row.attendance_rules) ? row.attendance_rules : [],
       enrolledCount: Number(row.enrollment_count) || 0,
+    })),
+    resources: [...resourcesResult.rows, ...academicResourcesResult.rows].map((row) => ({
+      id: row.id,
+      title: row.title,
+      type: row.resource_type || 'resource',
+      url: row.url,
+      description: row.description || '',
+      sourceNote: row.source_note || '',
+      courseCode: row.course_code || '',
+      uploaderName: row.uploader_name || '',
     })),
   };
 }
@@ -1467,11 +1633,13 @@ export async function loadUserProfile(userId) {
     pool.query(
       `SELECT
         r.*,
+        u.full_name AS uploader_name,
         (SELECT COUNT(*) FROM resource_enrollments re WHERE re.resource_id = r.id) AS download_count
-       FROM resource_enrollments re
-       JOIN resources r ON r.id = re.resource_id
-       WHERE re.user_id = $1
-       ORDER BY re.accessed_at DESC;`,
+     FROM resource_enrollments re
+     JOIN resources r ON r.id = re.resource_id
+     LEFT JOIN users u ON u.id = r.created_by_user_id
+     WHERE re.user_id = $1
+     ORDER BY re.accessed_at DESC;`,
       [userId],
     ),
     listClassmates({ viewerUserId: userId }),
@@ -1550,6 +1718,7 @@ export async function loadUserProfile(userId) {
       description: row.description || '',
       usageNotes: row.usage_notes || '',
       audience: row.audience || '',
+      uploaderName: row.uploader_name || '',
       downloads: Number(row.download_count) || 0,
     })),
   };
@@ -1604,6 +1773,102 @@ export async function updateUserProfile(userId, updates) {
   );
 
   return loadUserProfile(userId);
+}
+
+export async function exportUserData(userId) {
+  const profile = await loadUserProfile(userId);
+  if (!profile) {
+    return null;
+  }
+
+  if (useLocalStore) {
+    return {
+      exportedAt: new Date().toISOString(),
+      profile,
+      notifications: localState.notifications
+        .filter((item) => Number(item.user_id) === Number(userId))
+        .sort((left, right) => new Date(right.created_at).getTime() - new Date(left.created_at).getTime()),
+      aiInteractions: localState.ai_interactions
+        .filter((item) => Number(item.user_id) === Number(userId))
+        .sort((left, right) => new Date(right.created_at).getTime() - new Date(left.created_at).getTime()),
+      reports: localState.content_reports
+        .filter((item) => Number(item.reporter_id) === Number(userId))
+        .sort((left, right) => new Date(right.created_at).getTime() - new Date(left.created_at).getTime()),
+    };
+  }
+
+  const [notificationsResult, aiInteractionsResult, reportsResult] = await Promise.all([
+    pool.query(
+      `SELECT id, type, title, message, created_at, read_at
+       FROM notifications
+       WHERE user_id = $1
+       ORDER BY created_at DESC LIMIT 200;`,
+      [userId],
+    ),
+    pool.query(
+      `SELECT id, course_code, prompt_summary, status, created_at
+       FROM ai_interactions
+       WHERE user_id = $1
+       ORDER BY created_at DESC LIMIT 200;`,
+      [userId],
+    ),
+    pool.query(
+      `SELECT id, content_type, content_id, reason, details, status, created_at, reviewed_at, decision
+       FROM content_reports
+       WHERE reporter_id = $1
+       ORDER BY created_at DESC LIMIT 200;`,
+      [userId],
+    ),
+  ]);
+
+  return {
+    exportedAt: new Date().toISOString(),
+    profile,
+    notifications: notificationsResult.rows,
+    aiInteractions: aiInteractionsResult.rows,
+    reports: reportsResult.rows,
+  };
+}
+
+export async function deleteUserAccount(userId) {
+  if (useLocalStore) {
+    const user = findUser(userId);
+    if (!user) {
+      return false;
+    }
+
+    localState.notifications = localState.notifications.filter((item) => Number(item.user_id) !== Number(userId));
+    localState.ai_interactions = localState.ai_interactions.filter((item) => Number(item.user_id) !== Number(userId));
+    localState.content_reports = localState.content_reports.filter((item) => Number(item.reporter_id) !== Number(userId));
+    localState.course_enrollments = localState.course_enrollments.filter((entry) => Number(entry.user_id) !== Number(userId));
+    localState.groups = localState.groups.map((group) => ({
+      ...group,
+      owner_user_id: Number(group.owner_user_id) === Number(userId) ? null : group.owner_user_id,
+      enrollments: (group.enrollments || []).filter((entry) => Number(entry.user_id) !== Number(userId)),
+    }));
+    localState.sessions = localState.sessions.map((session) => ({
+      ...session,
+      enrollments: (session.enrollments || []).filter((entry) => Number(entry.user_id) !== Number(userId)),
+    }));
+    localState.resources = localState.resources.map((resource) => ({
+      ...resource,
+      enrollments: (resource.enrollments || []).filter((entry) => Number(entry.user_id) !== Number(userId)),
+    }));
+    localState.users = localState.users.filter((entry) => Number(entry.id) !== Number(userId));
+    saveEnrollments();
+    return true;
+  }
+
+  await Promise.all([
+    pool.query('DELETE FROM notifications WHERE user_id = $1;', [userId]),
+    pool.query('DELETE FROM resource_enrollments WHERE user_id = $1;', [userId]),
+    pool.query('DELETE FROM session_enrollments WHERE user_id = $1;', [userId]),
+    pool.query('DELETE FROM group_enrollments WHERE user_id = $1;', [userId]),
+    pool.query('DELETE FROM course_enrollments WHERE user_id = $1;', [userId]),
+    pool.query('DELETE FROM content_reports WHERE reporter_id = $1;', [userId]),
+  ]);
+  const result = await pool.query('DELETE FROM users WHERE id = $1 RETURNING id;', [userId]);
+  return result.rowCount > 0;
 }
 
 export async function withdrawFromCourse(courseId, userId) {

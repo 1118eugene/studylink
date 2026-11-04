@@ -59,7 +59,11 @@ function Sessions() {
   };
 
   useEffect(() => {
-    loadSessions();
+    void loadSessions();
+    const refreshTimer = window.setInterval(() => {
+      void loadSessions();
+    }, 30000);
+    return () => window.clearInterval(refreshTimer);
   }, []);
 
   const upcomingCount = useMemo(

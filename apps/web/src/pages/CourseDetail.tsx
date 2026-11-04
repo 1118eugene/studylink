@@ -146,7 +146,7 @@ function CourseDetail() {
             <strong>{item.title}</strong>
             <p>{item.description}</p>
             <span>{item.audience}</span>
-            <div style={{ display: 'flex', gap: '0.5rem', marginTop: '0.75rem', flexWrap: 'wrap' }}>
+            <div className="detail-summary-actions" style={{ marginTop: '0.75rem' }}>
               {itemUrl ? (
                 <button type="button" onClick={() => openResource(itemUrl)} className="button button-secondary button-sm">
                   {buttonLabel}
@@ -417,7 +417,9 @@ function CourseDetail() {
               </Link>
             </div>
             <p>Ask for notes, explanations, revision plans, MCQs, or what to study next in this course.</p>
+            <label htmlFor="course-ai-question">Your question</label>
             <textarea
+              id="course-ai-question"
               value={question}
               onChange={(event) => setQuestion(event.target.value)}
               placeholder="Ask StudyLink AI about this course..."
@@ -529,18 +531,18 @@ function CourseDetail() {
             </button>
           ))}
         </div>
-        <div className="hub-section" style={{ display: 'grid', gridTemplateColumns: '1fr 360px', gap: '1.5rem' }}>
+        <div className="hub-section hub-section-course-layout" style={{ gap: '1.5rem' }}>
           <div>
-            <div style={{ display: 'flex', gap: '0.75rem', alignItems: 'center', marginBottom: '0.6rem' }}>
-              <label className="mini-label" style={{ marginRight: '0.5rem' }}>Audience:</label>
-              <select value={audienceFilter} onChange={(e) => setAudienceFilter(e.target.value)} style={{ padding: '0.45rem 0.6rem', borderRadius: 8 }}>
-                <option value="all">All</option>
-                <option value="All enrolled students">All enrolled students</option>
-                <option value="Students revising beyond class hours">Students revising beyond class hours</option>
-                <option value="Visual learners">Visual learners</option>
-                <option value="Students preparing for exams">Students preparing for exams</option>
+            <div className="course-resource-toolbar">
+              <label className="mini-label" htmlFor="course-resource-audience" style={{ marginRight: '0.5rem' }}>Audience:</label>
+              <select id="course-resource-audience" value={audienceFilter} onChange={(e) => setAudienceFilter(e.target.value)} style={{ padding: '0.45rem 0.6rem', borderRadius: 8 }}>
+                  <option value="all">All</option>
+                  <option value="All enrolled students">All enrolled students</option>
+                  <option value="Students revising beyond class hours">Students revising beyond class hours</option>
+                  <option value="Visual learners">Visual learners</option>
+                  <option value="Students preparing for exams">Students preparing for exams</option>
               </select>
-              <div style={{ marginLeft: 'auto', color: '#64748b', fontSize: '0.9rem' }}>{course?.resources.length} total resources</div>
+              <div className="course-resource-count">{course?.resources.length} total resources</div>
             </div>
 
             {renderTabContent()}
@@ -579,7 +581,7 @@ function CourseDetail() {
                         {isExternal ? <span className="badge">External</span> : null}
                       </div>
                       <p style={{ marginTop: '0.35rem' }}>{resource.description}</p>
-                      <div style={{ marginTop: '0.5rem', display: 'flex', gap: '0.5rem' }}>
+                      <div className="detail-summary-actions" style={{ marginTop: '0.5rem' }}>
                         <button type="button" className="button button-secondary button-sm" onClick={() => openResource(resource.url)}>{isExternal ? 'Open external' : 'Open'}</button>
                         {resource.fallbackUrl ? (
                           <button type="button" className="button button-tertiary button-sm" onClick={() => openResource(resource.fallbackUrl)}>Open in-app</button>
@@ -599,7 +601,7 @@ function CourseDetail() {
                       <article key={`${r.url}-${idx}`} className="detail-summary-card">
                         <strong style={{ fontSize: '0.95rem' }}>{r.label}</strong>
                         <p style={{ marginTop: '0.35rem' }}>{r.source} · {r.type}</p>
-                        <div style={{ marginTop: '0.5rem', display: 'flex', gap: '0.5rem' }}>
+                        <div className="detail-summary-actions" style={{ marginTop: '0.5rem' }}>
                           <button type="button" className="button button-secondary button-sm" onClick={() => openResource(r.url)}>Open</button>
                           <button
                             type="button"

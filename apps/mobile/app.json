@@ -6,12 +6,17 @@
     "orientation": "portrait",
     "userInterfaceStyle": "light",
     "scheme": "studylink",
+    "icon": "./assets/studylink-icon.png",
     "ios": {
+      "bundleIdentifier": "com.studylink.app",
       "supportsTablet": true
     },
     "android": {
+      "package": "com.studylink.app",
+      "versionCode": 1,
       "adaptiveIcon": {
-        "backgroundColor": "#123C69"
+        "backgroundColor": "#123C69",
+        "foregroundImage": "./assets/studylink-icon.png"
       }
     },
     "web": {

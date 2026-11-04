@@ -13,6 +13,7 @@ import AdminAcademic from './pages/AdminAcademic';
 import AdminAiProvider from './pages/AdminAiProvider';
 import ReportQueue from './pages/ReportQueue';
 import AdminUsers from './pages/AdminUsers';
+import AuditLog from './pages/AuditLog';
 import StudyGroups from './pages/StudyGroups';
 import Schools from './pages/Schools';
 import Sessions from './pages/Sessions';
@@ -24,7 +25,9 @@ import LearningHub from './pages/LearningHub';
 import ResourceDetail from './pages/ResourceDetail';
 import About from './pages/About';
 import Contact from './pages/Contact';
+import InstallApp from './pages/InstallApp';
 import StudyLinkAI from './pages/StudyLinkAI';
+import ErrorBoundary from './components/ErrorBoundary';
 import './App.css';
 import './workspace.css';
 import { getStoredUser } from './lib/session';
@@ -56,6 +59,7 @@ function getMobilePageTitle(pathname: string) {
   if (pathname.startsWith('/admin/reports')) return 'Report Queue';
   if (pathname.startsWith('/admin/ai-provider')) return 'AI Service';
   if (pathname.startsWith('/admin/users')) return 'User Administration';
+  if (pathname.startsWith('/admin/audit')) return 'Audit Log';
   return 'StudyLink';
 }
 
@@ -223,41 +227,45 @@ function App() {
         </header>
       ) : null}
       <main className={isAuthenticated ? `app-content ${showDesktopSidebar ? '' : 'app-content-wide'} ${showDesktopTopbar ? 'app-content-toolbar' : ''}`.trim() : 'app-content public-content'}>
-        <Routes>
-          <Route path="/" element={isAuthenticated ? <Navigate to="/dashboard" replace /> : <Home />} />
+        <ErrorBoundary>
+          <Routes>
+            <Route path="/" element={isAuthenticated ? <Navigate to="/dashboard" replace /> : <Home />} />
 
-          <Route path="/login" element={isAuthenticated ? <Navigate to="/dashboard" replace /> : <Login onAuthSuccess={() => setIsAuthenticated(true)} />} />
-          <Route path="/signup" element={isAuthenticated ? <Navigate to="/dashboard" replace /> : <SignUp onAuthSuccess={() => setIsAuthenticated(true)} />} />
+            <Route path="/login" element={isAuthenticated ? <Navigate to="/dashboard" replace /> : <Login onAuthSuccess={() => setIsAuthenticated(true)} />} />
+            <Route path="/signup" element={isAuthenticated ? <Navigate to="/dashboard" replace /> : <SignUp onAuthSuccess={() => setIsAuthenticated(true)} />} />
 
-          <Route path="/about" element={<About />} />
-          <Route path="/contact" element={<Contact />} />
-          <Route
-            path="/dev/cards"
-            element={CardGallery
-              ? <Suspense fallback={null}><CardGallery /></Suspense>
-              : <Navigate to="/" replace />}
-          />
+            <Route path="/about" element={<About />} />
+            <Route path="/contact" element={<Contact />} />
+            <Route path="/install" element={<InstallApp />} />
+            <Route
+              path="/dev/cards"
+              element={CardGallery
+                ? <Suspense fallback={null}><CardGallery /></Suspense>
+                : <Navigate to="/" replace />}
+            />
 
-          <Route path="/dashboard" element={<ProtectedRoute><Dashboard /></ProtectedRoute>} />
-          <Route path="/schools" element={<ProtectedRoute><Schools /></ProtectedRoute>} />
-          <Route path="/courses" element={<ProtectedRoute><Courses /></ProtectedRoute>} />
-          <Route path="/courses/:id" element={<ProtectedRoute><CourseDetail /></ProtectedRoute>} />
-          <Route path="/ask-ai" element={<ProtectedRoute><StudyLinkAI /></ProtectedRoute>} />
-          <Route path="/admin/academic" element={<ProtectedRoute><AdminAcademic /></ProtectedRoute>} />
-          <Route path="/admin/ai-provider" element={<ProtectedRoute><AdminAiProvider /></ProtectedRoute>} />
-          <Route path="/admin/users" element={<ProtectedRoute><AdminUsers /></ProtectedRoute>} />
-          <Route path="/admin/reports" element={<ProtectedRoute><ReportQueue /></ProtectedRoute>} />
-          <Route path="/groups" element={<ProtectedRoute><StudyGroups /></ProtectedRoute>} />
-          <Route path="/groups/new" element={<ProtectedRoute><StudyGroups initialShowForm /></ProtectedRoute>} />
-          <Route path="/groups/:id" element={<ProtectedRoute><GroupDetail /></ProtectedRoute>} />
-          <Route path="/sessions" element={<ProtectedRoute><Sessions /></ProtectedRoute>} />
-          <Route path="/learning" element={<ProtectedRoute><LearningHub /></ProtectedRoute>} />
-          <Route path="/resources" element={<ProtectedRoute><Resources /></ProtectedRoute>} />
-          <Route path="/library" element={<ProtectedRoute><Library /></ProtectedRoute>} />
-          <Route path="/resources/:id" element={<ProtectedRoute><ResourceDetail /></ProtectedRoute>} />
-          <Route path="/profile" element={<ProtectedRoute><Profile /></ProtectedRoute>} />
-          <Route path="*" element={<Navigate to={isAuthenticated ? '/dashboard' : '/'} replace />} />
-        </Routes>
+            <Route path="/dashboard" element={<ProtectedRoute><Dashboard /></ProtectedRoute>} />
+            <Route path="/schools" element={<ProtectedRoute><Schools /></ProtectedRoute>} />
+            <Route path="/courses" element={<ProtectedRoute><Courses /></ProtectedRoute>} />
+            <Route path="/courses/:id" element={<ProtectedRoute><CourseDetail /></ProtectedRoute>} />
+            <Route path="/ask-ai" element={<ProtectedRoute><StudyLinkAI /></ProtectedRoute>} />
+            <Route path="/admin/academic" element={<ProtectedRoute><AdminAcademic /></ProtectedRoute>} />
+            <Route path="/admin/ai-provider" element={<ProtectedRoute><AdminAiProvider /></ProtectedRoute>} />
+            <Route path="/admin/users" element={<ProtectedRoute><AdminUsers /></ProtectedRoute>} />
+            <Route path="/admin/audit" element={<ProtectedRoute><AuditLog /></ProtectedRoute>} />
+            <Route path="/admin/reports" element={<ProtectedRoute><ReportQueue /></ProtectedRoute>} />
+            <Route path="/groups" element={<ProtectedRoute><StudyGroups /></ProtectedRoute>} />
+            <Route path="/groups/new" element={<ProtectedRoute><StudyGroups initialShowForm /></ProtectedRoute>} />
+            <Route path="/groups/:id" element={<ProtectedRoute><GroupDetail /></ProtectedRoute>} />
+            <Route path="/sessions" element={<ProtectedRoute><Sessions /></ProtectedRoute>} />
+            <Route path="/learning" element={<ProtectedRoute><LearningHub /></ProtectedRoute>} />
+            <Route path="/resources" element={<ProtectedRoute><Resources /></ProtectedRoute>} />
+            <Route path="/library" element={<ProtectedRoute><Library /></ProtectedRoute>} />
+            <Route path="/resources/:id" element={<ProtectedRoute><ResourceDetail /></ProtectedRoute>} />
+            <Route path="/profile" element={<ProtectedRoute><Profile /></ProtectedRoute>} />
+            <Route path="*" element={<Navigate to={isAuthenticated ? '/dashboard' : '/'} replace />} />
+          </Routes>
+        </ErrorBoundary>
       </main>
     </div>
   );

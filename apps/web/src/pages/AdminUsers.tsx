@@ -7,7 +7,7 @@ type AdminUser = {
   id: number;
   full_name: string;
   email: string;
-  role: string;
+  role: 'student' | 'admin' | string;
   is_suspended: boolean;
   created_at: string | null;
 };
@@ -16,8 +16,11 @@ function AdminUsers() {
   const [users, setUsers] = useState<AdminUser[]>([]);
   const [loading, setLoading] = useState(true);
   const [savingUserId, setSavingUserId] = useState<number | null>(null);
+  const [savingRoleUserId, setSavingRoleUserId] = useState<number | null>(null);
+  const [roleSelections, setRoleSelections] = useState<Record<number, string>>({});
   const [error, setError] = useState('');
-  const isAdmin = getStoredUser()?.role === 'admin';
+  const currentUser = getStoredUser();
+  const isAdmin = currentUser?.role === 'admin';
 
   const loadUsers = useCallback(async () => {
     setError('');
@@ -58,6 +61,31 @@ function AdminUsers() {
     }
   }
 
+  async function setRole(user: AdminUser) {
+    const role = roleSelections[user.id] || user.role;
+    if (role === user.role) return;
+    setSavingRoleUserId(user.id);
+    setError('');
+    try {
+      const response = await apiFetch(`/api/admin/users/${user.id}/role`, {
+        method: 'PATCH',
+        body: JSON.stringify({ role }),
+      });
+      const payload = await response.json();
+      if (!response.ok) throw new Error(payload.message || 'Unable to update user role.');
+      setUsers((current) => current.map((entry) => entry.id === user.id ? { ...entry, role: payload.role } : entry));
+      setRoleSelections((current) => {
+        const next = { ...current };
+        delete next[user.id];
+        return next;
+      });
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Unable to update user role.');
+    } finally {
+      setSavingRoleUserId(null);
+    }
+  }
+
   return (
     <section className="workspace-page">
       <div className="container workspace-stack">
@@ -79,18 +107,40 @@ function AdminUsers() {
                     <p>{user.email}</p>
                     <p>{user.role} · {user.is_suspended ? 'Suspended' : 'Active'}</p>
                   </div>
-                  {user.role === 'admin' ? <span>Administrator</span> : (
+                  <div className="admin-user-actions">
+                    <label>
+                      Role
+                      <select
+                        value={roleSelections[user.id] || user.role}
+                        disabled={Number(currentUser?.id) === user.id || savingRoleUserId === user.id}
+                        onChange={(event) => setRoleSelections((current) => ({ ...current, [user.id]: event.target.value }))}
+                      >
+                        <option value="student">Student</option>
+                        <option value="admin">Administrator</option>
+                      </select>
+                    </label>
                     <button
                       type="button"
-                      className={user.is_suspended ? 'button button-secondary' : 'button button-primary'}
-                      disabled={savingUserId === user.id}
-                      onClick={() => setSuspension(user, !user.is_suspended)}
+                      className="button button-secondary"
+                      disabled={Number(currentUser?.id) === user.id || savingRoleUserId === user.id
+                        || (roleSelections[user.id] || user.role) === user.role}
+                      onClick={() => setRole(user)}
                     >
-                      {savingUserId === user.id
-                        ? 'Saving…'
-                        : user.is_suspended ? 'Restore access' : 'Suspend account'}
+                      {savingRoleUserId === user.id ? 'Saving…' : 'Save role'}
                     </button>
-                  )}
+                    {user.role === 'admin' ? <span>Administrator</span> : (
+                      <button
+                        type="button"
+                        className={user.is_suspended ? 'button button-secondary' : 'button button-primary'}
+                        disabled={savingUserId === user.id}
+                        onClick={() => setSuspension(user, !user.is_suspended)}
+                      >
+                        {savingUserId === user.id
+                          ? 'Saving…'
+                          : user.is_suspended ? 'Restore access' : 'Suspend account'}
+                      </button>
+                    )}
+                  </div>
                 </Card>
               ))}
             </div>

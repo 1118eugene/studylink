@@ -15,6 +15,8 @@ function AdminAcademic() {
   const [selectedCourseId, setSelectedCourseId] = useState('');
   const [resTitle, setResTitle] = useState('');
   const [resUrl, setResUrl] = useState('');
+  const [resSourceNote, setResSourceNote] = useState('');
+  const [resType, setResType] = useState('note');
   const [resFile, setResFile] = useState<File | null>(null);
   const [resUploading, setResUploading] = useState(false);
   const [courseResources, setCourseResources] = useState<any[]>([]);
@@ -104,8 +106,15 @@ function AdminAcademic() {
   }
 
   async function handleAddResource() {
-    if (!selectedCourseId || !resTitle) return;
-    let url = resUrl;
+    if (!selectedCourseId || !resTitle.trim() || !resSourceNote.trim()) {
+      setResourceError('Choose a course and enter a title and source note.');
+      return;
+    }
+    const selectedCourse = courses.find((course) => String(course.id) === selectedCourseId);
+    if (!selectedCourse) {
+      setResourceError('Choose a course from the directory.');
+      return;
+    }
     if (resFile) {
       setResUploading(true);
       try {
@@ -116,24 +125,59 @@ function AdminAcademic() {
           reader.readAsDataURL(resFile as Blob);
         });
         const base64 = dataUrl.split(',')[1];
-        const resp = await apiFetch('/api/uploads', { method: 'POST', body: JSON.stringify({ filename: resFile.name, data: base64 }) });
-        const json = await resp.json();
-        url = json.url;
+        const resp = await apiFetch('/api/uploads', {
+          method: 'POST',
+          body: JSON.stringify({
+            filename: resFile.name,
+            data: base64,
+            title: resTitle.trim(),
+            resourceType: resType,
+            courseCode: selectedCourse.code,
+            sourceNote: resSourceNote.trim(),
+          }),
+        });
+        const payload = await resp.json();
+        if (!resp.ok) throw new Error(payload.message || 'The upload was rejected.');
+        setResourceError('');
+        setResTitle('');
+        setResUrl('');
+        setResSourceNote('');
+        setResFile(null);
+        await loadCourseResources(selectedCourseId);
+        return;
+      } catch (error) {
+        setResourceError(error instanceof Error ? error.message : 'The upload failed. Check the file type and 5 MB limit.');
+        return;
       } finally {
         setResUploading(false);
       }
     }
 
-    if (!url) return;
+    if (!resUrl.trim()) {
+      setResourceError('Enter a resource URL or choose a file.');
+      return;
+    }
 
     try {
-      await apiFetch(`/api/academic/courses/${selectedCourseId}/resources`, { method: 'POST', body: JSON.stringify({ title: resTitle, url, resourceType: url.endsWith('.pdf') ? 'pdf' : 'link' }) });
+      const response = await apiFetch(`/api/academic/courses/${selectedCourseId}/resources`, {
+        method: 'POST',
+        body: JSON.stringify({
+          title: resTitle.trim(),
+          url: resUrl.trim(),
+          resourceType: resType,
+          sourceNote: resSourceNote.trim(),
+        }),
+      });
+      const payload = await response.json();
+      if (!response.ok) throw new Error(payload.message || 'The resource could not be saved.');
       setResTitle('');
       setResUrl('');
+      setResSourceNote('');
       setResFile(null);
+      setResourceError('');
       await loadCourseResources(selectedCourseId);
-    } catch {
-      // noop
+    } catch (error) {
+      setResourceError(error instanceof Error ? error.message : 'The resource could not be saved. Check the details and try again.');
     }
   }
 
@@ -148,35 +192,51 @@ function AdminAcademic() {
         <div className="detail-layout">
           <div className="detail-panel">
             <h3>Add School</h3>
-            <input placeholder="School name" value={schoolName} onChange={(e) => setSchoolName(e.target.value)} style={{ width: '100%', padding: 8, marginBottom: 8 }} />
+            <label htmlFor="admin-school-name">School name</label>
+            <input id="admin-school-name" value={schoolName} onChange={(e) => setSchoolName(e.target.value)} style={{ width: '100%', padding: 8, marginBottom: 8 }} />
             <button className="button button-primary" onClick={handleAddSchool}>Add school</button>
 
             <h3 style={{ marginTop: 16 }}>Add Program</h3>
-            <select value={schoolId} onChange={(e) => setSchoolId(e.target.value)} style={{ width: '100%', padding: 8, marginBottom: 8 }}>
+            <label htmlFor="admin-program-school">School</label>
+            <select id="admin-program-school" value={schoolId} onChange={(e) => setSchoolId(e.target.value)} style={{ width: '100%', padding: 8, marginBottom: 8 }}>
               <option value="">Choose school</option>
               {schools.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
             </select>
-            <input placeholder="Program name" value={programName} onChange={(e) => setProgramName(e.target.value)} style={{ width: '100%', padding: 8, marginBottom: 8 }} />
+            <label htmlFor="admin-program-name">Program name</label>
+            <input id="admin-program-name" value={programName} onChange={(e) => setProgramName(e.target.value)} style={{ width: '100%', padding: 8, marginBottom: 8 }} />
             <button className="button button-secondary" onClick={handleAddProgram}>Add program</button>
 
             <h3 style={{ marginTop: 16 }}>Add Course</h3>
-            <select value={programId} onChange={(e) => setProgramId(e.target.value)} style={{ width: '100%', padding: 8, marginBottom: 8 }}>
+            <label htmlFor="admin-course-program">Program</label>
+            <select id="admin-course-program" value={programId} onChange={(e) => setProgramId(e.target.value)} style={{ width: '100%', padding: 8, marginBottom: 8 }}>
               <option value="">Choose program</option>
               {programs.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
             </select>
-            <input placeholder="Course code" value={courseCode} onChange={(e) => setCourseCode(e.target.value)} style={{ width: '100%', padding: 8, marginBottom: 8 }} />
-            <input placeholder="Course name" value={courseName} onChange={(e) => setCourseName(e.target.value)} style={{ width: '100%', padding: 8, marginBottom: 8 }} />
+            <label htmlFor="admin-course-code">Course code</label>
+            <input id="admin-course-code" value={courseCode} onChange={(e) => setCourseCode(e.target.value)} style={{ width: '100%', padding: 8, marginBottom: 8 }} />
+            <label htmlFor="admin-course-name">Course name</label>
+            <input id="admin-course-name" value={courseName} onChange={(e) => setCourseName(e.target.value)} style={{ width: '100%', padding: 8, marginBottom: 8 }} />
             <button className="button button-primary" onClick={handleAddCourse}>Add course</button>
 
             <h3 style={{ marginTop: 24 }}>Add Resource to Course</h3>
-            <select value={selectedCourseId} onChange={(e) => { setSelectedCourseId(e.target.value); loadCourseResources(e.target.value); }} style={{ width: '100%', padding: 8, marginBottom: 8 }}>
+            <label htmlFor="admin-resource-course">Course</label>
+            <select id="admin-resource-course" value={selectedCourseId} onChange={(e) => { setSelectedCourseId(e.target.value); loadCourseResources(e.target.value); }} style={{ width: '100%', padding: 8, marginBottom: 8 }}>
               <option value="">Choose course</option>
               {courses.map((c) => <option key={c.id} value={c.id}>{c.code} — {c.title || c.name}</option>)}
             </select>
-            <input placeholder="Resource title" value={resTitle} onChange={(e) => setResTitle(e.target.value)} style={{ width: '100%', padding: 8, marginBottom: 8 }} />
-            <input placeholder="URL (optional if uploading)" value={resUrl} onChange={(e) => setResUrl(e.target.value)} style={{ width: '100%', padding: 8, marginBottom: 8 }} />
+            <label htmlFor="admin-resource-title">Resource title</label>
+            <input id="admin-resource-title" value={resTitle} onChange={(e) => setResTitle(e.target.value)} style={{ width: '100%', padding: 8, marginBottom: 8 }} />
+            <label htmlFor="admin-resource-type">Resource type</label>
+            <select id="admin-resource-type" value={resType} onChange={(e) => setResType(e.target.value)} style={{ width: '100%', padding: 8, marginBottom: 8 }}>
+              <option value="note">Note</option><option value="pdf">PDF</option><option value="podcast">Podcast</option><option value="mcq">MCQ set</option><option value="past paper">Past paper</option>
+            </select>
+            <label htmlFor="admin-resource-url">Resource URL</label>
+            <input id="admin-resource-url" type="url" placeholder="https://..." value={resUrl} onChange={(e) => setResUrl(e.target.value)} style={{ width: '100%', padding: 8, marginBottom: 8 }} />
+            <label htmlFor="admin-resource-source">Source note</label>
+            <input id="admin-resource-source" value={resSourceNote} onChange={(e) => setResSourceNote(e.target.value)} style={{ width: '100%', padding: 8, marginBottom: 8 }} />
             <div style={{ marginBottom: 8 }}>
-              <input type="file" onChange={(e) => setResFile(e.target.files && e.target.files[0] ? e.target.files[0] : null)} />
+              <label htmlFor="admin-resource-file">Upload file (max 5 MB; PDF, text, Word, PowerPoint, or image)</label>
+              <input id="admin-resource-file" type="file" accept=".pdf,.txt,.md,.doc,.docx,.ppt,.pptx,.png,.jpg,.jpeg,.webp" onChange={(e) => setResFile(e.target.files && e.target.files[0] ? e.target.files[0] : null)} />
             </div>
             <button className="button button-primary" onClick={handleAddResource} disabled={resUploading}>{resUploading ? 'Uploading…' : 'Add resource'}</button>
           </div>

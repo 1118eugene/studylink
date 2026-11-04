@@ -1,7 +1,6 @@
 import { useEffect, useState } from 'react';
 import { useParams } from 'react-router-dom';
 import { apiFetch, isProtectedUploadUrl, openResourceUrl } from '../lib/apiClient';
-import { getCourseById } from '../lib/academic';
 import PageHeader from '../components/PageHeader';
 
 type CourseHubCourse = {
@@ -11,7 +10,8 @@ type CourseHubCourse = {
   description?: string;
   name?: string;
   overview?: string;
-  resources?: Array<{ id: number | string; title: string; url: string; resource_type?: string }>;
+  resources?: Array<{ id: number | string; title: string; url: string; type?: string; resource_type?: string; sourceNote?: string; uploaderName?: string; courseCode?: string }>;
+  groups?: Array<{ id: number | string; name: string; goal?: string; members?: number; capacity?: number | null }>;
 };
 
 function normalizeCourse(course: any): CourseHubCourse {
@@ -54,8 +54,11 @@ function CourseHub() {
   const [newTitle, setNewTitle] = useState('');
   const [newUrl, setNewUrl] = useState('');
   const [newFile, setNewFile] = useState<File | null>(null);
+  const [newResourceType, setNewResourceType] = useState('note');
+  const [newSourceNote, setNewSourceNote] = useState('');
   const [uploading, setUploading] = useState(false);
   const [resourceError, setResourceError] = useState('');
+  const [loading, setLoading] = useState(true);
 
   const openResource = (url: string) => {
     setResourceError('');
@@ -69,84 +72,79 @@ function CourseHub() {
 
     const loadCourse = async () => {
       try {
-        const courseRes = await apiFetch(`/api/academic/courses/${id}`);
-        if (courseRes.ok) {
-          const json = await courseRes.json();
-                  setCourse(normalizeCourse(json.course || {}));
-        }
+        const courseRes = await apiFetch(`/api/courses/${id}`);
+        if (!courseRes.ok) throw new Error('Course details could not be loaded.');
+        const json = await courseRes.json();
+        setCourse(normalizeCourse(json.course || {}));
       } catch {
-        setCourse(null);
+        setResourceError('We could not load this course. Check your connection and try again.');
+      } finally {
+        setLoading(false);
       }
     };
 
-    const loadResources = async () => {
-      try {
-        const res = await apiFetch(`/api/academic/courses/${id}/resources`);
-        if (res.ok) {
-          const json = await res.json();
-          setCourse((prev) => prev ? { ...prev, resources: json.resources || [] } : null);
-        }
-      } catch {
-        // ignore
-      }
-    };
-
-    loadCourse();
-    loadResources();
+    void loadCourse();
   }, [id]);
 
-  const handleAddResource = () => {
-    (async () => {
-      if (!id || !newTitle) return;
-      let url = newUrl;
+  const handleAddResource = async () => {
+    if (!course || !newTitle.trim() || !newSourceNote.trim() || (!newUrl.trim() && !newFile)) {
+      setResourceError('Enter a title, source note, and either a URL or file before adding the resource.');
+      return;
+    }
+
+    setResourceError('');
+    setUploading(Boolean(newFile));
+    try {
+      let response: Response;
       if (newFile) {
-        setUploading(true);
-        try {
-          const dataUrl = await new Promise<string>((resolve, reject) => {
-            const reader = new FileReader();
-            reader.onload = () => resolve(String(reader.result));
-            reader.onerror = reject;
-            reader.readAsDataURL(newFile as Blob);
-          });
-          const base64 = dataUrl.split(',')[1];
-          const resp = await apiFetch('/api/uploads', { method: 'POST', body: JSON.stringify({ filename: newFile.name, data: base64 }) });
-          const json = await resp.json();
-          url = json.url;
-        } finally {
-          setUploading(false);
-        }
+        const dataUrl = await new Promise<string>((resolve, reject) => {
+          const reader = new FileReader();
+          reader.onload = () => resolve(String(reader.result));
+          reader.onerror = () => reject(new Error('The selected file could not be read.'));
+          reader.readAsDataURL(newFile);
+        });
+        response = await apiFetch('/api/uploads', {
+          method: 'POST',
+          body: JSON.stringify({
+            filename: newFile.name,
+            data: dataUrl.split(',')[1],
+            title: newTitle.trim(),
+            resourceType: newResourceType,
+            courseCode: course.code,
+            sourceNote: newSourceNote.trim(),
+          }),
+        });
+      } else {
+        response = await apiFetch('/api/resources', {
+          method: 'POST',
+          body: JSON.stringify({
+            title: newTitle.trim(),
+            resourceType: newResourceType,
+            url: newUrl.trim(),
+            courseCode: course.code,
+            sourceNote: newSourceNote.trim(),
+          }),
+        });
       }
 
-      if (!url) return;
-      try {
-        await apiFetch(`/api/academic/courses/${id}/resources`, { method: 'POST', body: JSON.stringify({ title: newTitle, url, resourceType: url.endsWith('.pdf') ? 'pdf' : 'link' }) });
-        const res = await apiFetch(`/api/academic/courses/${id}/resources`);
-        if (res.ok) {
-          const json = await res.json();
-          setCourse((prev) => prev ? { ...prev, resources: json.resources || [] } : null);
-        } else {
-          // fallback to local helper for immediate UI
-          const local = getCourseById(id);
-          setCourse(local ? normalizeCourse(local) : null);
-        }
-      } catch {
-        // fallback to local helper if backend info isn't available
-        const localCourse = getCourseById(id);
-        if (localCourse) {
-          setCourse({
-            ...localCourse,
-            title: localCourse.name,
-            overview: localCourse.overview,
-            resources: localCourse.resources || [],
-          });
-        }
-      }
+      const payload = await response.json();
+      if (!response.ok) throw new Error(payload.message || 'The resource could not be saved.');
+      const refreshed = await apiFetch(`/api/courses/${id}`);
+      if (!refreshed.ok) throw new Error('The resource was saved, but the course list could not be refreshed.');
+      const courseData = await refreshed.json();
+      setCourse(normalizeCourse(courseData.course || {}));
       setNewTitle('');
       setNewUrl('');
+      setNewSourceNote('');
       setNewFile(null);
-    })();
+    } catch (error) {
+      setResourceError(error instanceof Error ? error.message : 'The resource could not be saved. Check the details and try again.');
+    } finally {
+      setUploading(false);
+    }
   };
 
+  if (loading) return <section className="workspace-page"><div className="container"><p role="status">Loading course...</p></div></section>;
   if (!course) {
     return (
       <section className="workspace-page">
@@ -173,7 +171,14 @@ function CourseHub() {
             <p>{course.overview}</p>
 
             <h3 style={{ marginTop: '1rem' }}>Study Groups</h3>
-            <p>Open study groups, discussions, and announcements for this course will appear here.</p>
+            {course.groups?.length ? course.groups.map((group) => (
+              <article key={group.id} className="detail-summary-card">
+                <strong>{group.name}</strong>
+                <p>{group.goal || 'Study group for this course.'}</p>
+                <p>Members: {group.members || 0}{group.capacity ? ` / ${group.capacity}` : ''}</p>
+                <a className="button button-secondary button-sm" href={`/groups/${group.id}`}>Open group</a>
+              </article>
+            )) : <p>No study groups are listed for this course yet.</p>}
           </div>
 
           <aside className="detail-panel">
@@ -182,6 +187,9 @@ function CourseHub() {
               {(course.resources || []).map((r) => (
                 <div key={r.id} className="card">
                   <strong>{r.title}</strong>
+                  <p>{r.type || r.resource_type || 'Resource'} · {r.courseCode || course.code}</p>
+                  {r.sourceNote ? <p>Source: {r.sourceNote}</p> : null}
+                  {r.uploaderName ? <p>Shared by {r.uploaderName}</p> : null}
                   <div style={{ marginTop: 6 }}>
                     <button type="button" className="button button-secondary button-sm" onClick={() => openResource(r.url)}>Open</button>
                   </div>
@@ -192,10 +200,23 @@ function CourseHub() {
 
             <div style={{ marginTop: 12 }}>
               <h4>Add resource</h4>
-              <input placeholder="Title" value={newTitle} onChange={(e) => setNewTitle(e.target.value)} style={{ width: '100%', padding: 8, marginBottom: 8 }} />
-              <input placeholder="URL (https://...)" value={newUrl} onChange={(e) => setNewUrl(e.target.value)} style={{ width: '100%', padding: 8, marginBottom: 8 }} />
+              <label htmlFor="course-resource-title">Title</label>
+              <input id="course-resource-title" value={newTitle} onChange={(e) => setNewTitle(e.target.value)} style={{ width: '100%', padding: 8, marginBottom: 8 }} />
+              <label htmlFor="course-resource-type">Resource type</label>
+              <select id="course-resource-type" value={newResourceType} onChange={(e) => setNewResourceType(e.target.value)} style={{ width: '100%', padding: 8, marginBottom: 8 }}>
+                <option value="note">Note</option>
+                <option value="pdf">PDF</option>
+                <option value="podcast">Podcast</option>
+                <option value="mcq">MCQ set</option>
+                <option value="past paper">Past paper</option>
+              </select>
+              <label htmlFor="course-resource-url">Resource URL</label>
+              <input id="course-resource-url" type="url" placeholder="https://..." value={newUrl} onChange={(e) => setNewUrl(e.target.value)} style={{ width: '100%', padding: 8, marginBottom: 8 }} />
+              <label htmlFor="course-resource-source">Source note</label>
+              <input id="course-resource-source" value={newSourceNote} onChange={(e) => setNewSourceNote(e.target.value)} style={{ width: '100%', padding: 8, marginBottom: 8 }} />
               <div style={{ marginBottom: 8 }}>
-                <input type="file" onChange={(e) => setNewFile(e.target.files && e.target.files[0] ? e.target.files[0] : null)} />
+                <label htmlFor="course-resource-file">Upload file (max 5 MB; PDF, text, Word, PowerPoint, or image)</label>
+                <input id="course-resource-file" type="file" accept=".pdf,.txt,.md,.doc,.docx,.ppt,.pptx,.png,.jpg,.jpeg,.webp" onChange={(e) => setNewFile(e.target.files && e.target.files[0] ? e.target.files[0] : null)} />
               </div>
               <button className="button button-primary" onClick={handleAddResource} disabled={uploading}>{uploading ? 'Uploading…' : 'Add / Upload'}</button>
             </div>

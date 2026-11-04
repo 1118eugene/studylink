@@ -917,8 +917,8 @@ export function buildMergedCourses(apiCourses: any[] = []) {
       relatedGroupCount: apiCourse?.relatedGroupCount ?? 0,
       upcomingSessionCount: apiCourse?.upcomingSessionCount ?? 0,
       isEnrolled: Boolean(apiCourse?.isEnrolled) || supplementalEnrollments.has(catalogCourse.code.toLowerCase()),
-      school: catalogCourse.school,
-      program: catalogCourse.program,
+      school: apiCourse?.school || catalogCourse.school,
+      program: apiCourse?.program || catalogCourse.program,
       supportFocus: catalogCourse.supportFocus,
       resourceCount: catalogCourse.resources.length,
       podcastCount: catalogCourse.resources.filter((resource) => resource.type === 'Podcast').length,
@@ -932,8 +932,8 @@ export function buildMergedCourses(apiCourses: any[] = []) {
     .filter((course) => !catalogCodes.has(String(course.code || '').toLowerCase()))
     .map((course) => ({
       ...course,
-      school: 'General',
-      program: course.category || 'General Studies',
+      school: course.school || course.category || 'General',
+      program: course.program || course.category || 'General Studies',
       supportFocus: 'Additional academic support within StudyLink.',
       resourceCount: 0,
       podcastCount: 0,

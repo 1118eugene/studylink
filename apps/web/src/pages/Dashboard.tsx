@@ -94,13 +94,24 @@ type AuditEvent = {
 };
 
 type ProviderStatus = {
+  actor: string;
+  actorType: string;
   mode: string;
   connected: boolean;
+  lastSeenAt: string | null;
+  statusCheckedAt: string;
   responseSource: string;
   externalRequestsTracked: boolean;
+  promptPrivacy: string;
   curatedLinks: number;
   flaggedLinks: number;
 };
+
+type PublicAiProviderStatus = Pick<
+  ProviderStatus,
+  'actor' | 'actorType' | 'mode' | 'connected' | 'lastSeenAt' | 'statusCheckedAt'
+  | 'responseSource' | 'externalRequestsTracked' | 'promptPrivacy'
+>;
 
 type DashboardData = {
   courses: Course[];
@@ -111,6 +122,7 @@ type DashboardData = {
   notifications: Notification[];
   health: { status: string; database: string };
   profile: Profile;
+  aiStatus: PublicAiProviderStatus;
   users?: AdminUser[];
   reports?: ContentReport[];
   auditEvents?: AuditEvent[];
@@ -193,7 +205,7 @@ function Dashboard() {
       setLoading(true);
       setError('');
       try {
-        const [courses, groups, sessions, resources, myResources, notifications, health, profile] = await Promise.all([
+        const [courses, groups, sessions, resources, myResources, notifications, health, profile, aiStatus] = await Promise.all([
           loadJson<{ courses: Course[] }>('/api/courses'),
           loadJson<{ groups: StudyGroup[] }>('/api/groups'),
           loadJson<{ sessions: StudySession[] }>('/api/sessions'),
@@ -202,6 +214,7 @@ function Dashboard() {
           loadJson<{ notifications: Notification[] }>('/api/notifications'),
           loadJson<{ status: string; database: string }>('/api/health'),
           loadJson<Profile>('/api/profile'),
+          loadJson<{ provider: PublicAiProviderStatus }>('/api/ai/status'),
         ]);
 
         const dashboard: DashboardData = {
@@ -213,6 +226,7 @@ function Dashboard() {
           notifications: notifications.notifications,
           health,
           profile,
+          aiStatus: aiStatus.provider,
         };
 
         if (isAdmin) {
@@ -243,7 +257,13 @@ function Dashboard() {
     }
 
     void loadDashboard();
-    return () => { active = false; };
+    const refreshTimer = window.setInterval(() => {
+      void loadDashboard();
+    }, 30000);
+    return () => {
+      active = false;
+      window.clearInterval(refreshTimer);
+    };
   }, [isAdmin, isModerator]);
 
   const upcomingSessions = useMemo(
@@ -339,24 +359,29 @@ function Dashboard() {
             <section className="detail-panel dashboard-service-panel">
               <div className="section-header">
                 <div>
-                  <p className="workspace-eyebrow">External actor · AI Provider</p>
-                  <h2>StudyLink AI service and privacy status</h2>
+                  <p className="workspace-eyebrow">Shared system actor · {data.aiStatus.actorType}</p>
+                  <h2>AI provider status and last seen</h2>
                 </div>
-                <span className="dashboard-status-pill dashboard-status-limited">Optional prototype</span>
+                <span className={`dashboard-status-pill ${data.aiStatus.connected ? 'dashboard-status-ok' : 'dashboard-status-limited'}`}>
+                  {data.aiStatus.connected ? 'Connected' : 'Not connected'}
+                </span>
               </div>
               <p>
-                The report defines the AI provider as an external service—not a person who signs in to StudyLink.
-                The current app generates course guidance from its local catalogue and curated links; no external
-                AI provider is connected, and no student prompt is sent to one.
+                The AI provider is an external service actor, not a StudyLink user account. Every role can see this
+                operational status. Administrator records and configuration remain restricted to administrators.
               </p>
+              <p>{data.aiStatus.promptPrivacy}</p>
+              <div className="dashboard-detail-grid">
+                <StatusDetail label="Provider last seen" value={data.aiStatus.lastSeenAt ? new Date(data.aiStatus.lastSeenAt).toLocaleString() : 'Never connected'} />
+                <StatusDetail label="Status last checked" value={new Date(data.aiStatus.statusCheckedAt).toLocaleString()} />
+                <StatusDetail label="Current response source" value={data.aiStatus.responseSource} />
+                <StatusDetail label="AI support mode" value={data.aiStatus.mode} />
+                <StatusDetail label="External prompt requests" value={data.aiStatus.externalRequestsTracked ? 'Tracked' : 'None; provider not connected'} />
+              </div>
               {isAdmin && data.provider ? (
                 <div className="dashboard-detail-grid">
-                  <StatusDetail label="Provider connection" value={data.provider.connected ? 'Connected' : 'Not connected'} />
-                  <StatusDetail label="Current response source" value={data.provider.responseSource} />
                   <StatusDetail label="Saved curated links" value={data.provider.curatedLinks} />
                   <StatusDetail label="Links flagged for review" value={data.provider.flaggedLinks} />
-                  <StatusDetail label="External prompt requests" value={data.provider.externalRequestsTracked ? 'Tracked' : 'Not applicable; no provider connected'} />
-                  <StatusDetail label="AI support mode" value={data.provider.mode} />
                 </div>
               ) : null}
               <div className="detail-action-row">

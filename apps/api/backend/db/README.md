@@ -1,27 +1,19 @@
 # Database Setup
 
-This folder contains the production database foundation for StudyLink.
+The current PostgreSQL schema is versioned in the repository-level `supabase/migrations/` directory. The API migrator applies those files in order and records them in `schema_migrations`.
 
-## Contents
-
-- `migrations/` holds ordered SQL migrations.
-- `seeds/` holds repeatable seed data for local development.
-
-## Requirements
-
-- PostgreSQL
-- `psql` available on your PATH
-- `DATABASE_URL` set in your environment
-
-## Commands
+From the repository root, configure `DATABASE_URL` and run:
 
 ```bash
-npm run db:migrate
-npm run db:seed
+npm run migrate
 ```
 
-## Notes
+For production, also configure `PGSSLMODE` to require SSL. The Render Docker service applies the migrations before starting `apps/api/backend/server.js`.
 
-- Migrations are tracked in the `schema_migrations` table.
-- Seed files are written to be repeatable so they can be re-applied safely in development.
-- The application backend still uses the demo JSON store in the current phase. Phase 2 will swap the API handlers over to these tables.
+The synthetic, repeatable catalogue seed is separate from schema migrations:
+
+```bash
+node --env-file=.env.local apps/api/scripts/seed.js
+```
+
+Legacy migrations and seeds under this directory are retained for reference and local adapter compatibility; do not use them in place of `supabase/migrations/`.

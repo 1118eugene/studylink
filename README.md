@@ -31,7 +31,7 @@ npm run dev
 
 The development launcher starts the API and web app on available local ports. To start them separately, use `npm run dev:api` and `npm run dev:web`. For the Expo application, use `npm run dev:mobile:web` in a browser or `npm run dev:mobile` for a device or simulator.
 
-The API uses its local JSON adapter when `DATABASE_URL` is not set. It reads sample content from `apps/api/backend/data.json` and writes mutable local state to `apps/api/backend/data.local.json` by default. Set `STUDYLINK_DATA_PATH` to choose a different state file. This adapter is for local development and tests, not production or concurrent use.
+The API uses its local JSON adapter when `DATABASE_URL` is not set. The adapter starts with synthetic demonstration courses, groups, sessions, and resources, then writes mutable state to `apps/api/backend/data.local.json` by default. Set `STUDYLINK_DATA_PATH` to choose a different state file. This adapter is for local development and tests, not production or concurrent use.
 
 Copy the environment examples for local app configuration as needed:
 
@@ -43,58 +43,43 @@ For a mobile device, set `EXPO_PUBLIC_API_URL` to an API address reachable from 
 
 ## Deployment
 
-The currently supplied live services are the Vercel frontend at `https://studylink-kappa.vercel.app` and the Render API at `https://studylinkbackend-4a7r.onrender.com`. The API health endpoint is `/api/health`.
+The app uses Supabase for PostgreSQL, Vercel for the static web frontend, and a Node host (the included Render Docker service is one option) for the Express API.
 
-### Automatic GitHub and Render deployments
+### Supabase setup
 
-The GitHub Actions workflow runs the API tests, web production build, and client typechecks whenever a branch is pushed or a pull request is opened. Render is configured to automatically deploy the API from `main` after GitHub checks pass; feature branches are checked by GitHub Actions and deploy after they are merged into `main`.
+Create a Supabase PostgreSQL project and use its session-pooler connection string as the API host's `DATABASE_URL`. Set `PGSSLMODE` to require encrypted PostgreSQL connections. The API host applies the versioned files in `supabase/migrations` before starting the server.
 
-The Blueprint in `render.yaml` manages the API service. For it, connect the existing Render service to this GitHub repository, select `main` as its deploy branch, and sync the Blueprint. Keep `DATABASE_URL`, `AUTH_SECRET`, and `CORS_ORIGIN` configured in Render. The separately hosted frontend is not declared in this Blueprint; its Render static-site service must also be connected to this repository and set to deploy from `main` with Auto-Deploy enabled. These are one-time Render settings; no Render API token or GitHub deployment secret is needed for commit-triggered deploys.
+### Vercel frontend and Node API
 
-Local changes still need to be committed and pushed (or merged through a pull request) to reach GitHub. After that, GitHub Actions validates the change and Render deploys passing commits pushed to `main` without requiring the manual Deploy button.
+Connect the repository to Vercel with the repository root as the project root, `npm run build` as the build command, and `apps/web/dist` as the output directory. Set `VITE_API_URL` to the deployed Node API base URL so browser requests go directly to that service.
 
-### Vercel frontend
+Deploy the included `Dockerfile` on a Node host such as Render. It applies database migrations and starts `apps/api/backend/server.js`. Configure the backend environment variables `DATABASE_URL`, `PGSSLMODE`, `AUTH_SECRET`, `CORS_ORIGIN`, `AI_ENABLED`, `AI_PROVIDER_URL`, and `AI_PROVIDER_KEY` on the Node host. Configure only `VITE_API_URL` on Vercel. Set `CORS_ORIGIN` to the deployed Vercel origin.
 
-The frontend URL above is hosted on Vercel. Use these Vercel project settings:
+Never set database credentials, `AUTH_SECRET`, or the AI provider key in a `VITE_` variable or in the frontend deployment. Keep local environment files out of version control.
 
-- Root directory: repository root (`.`)
-- Framework preset: Vite
-- Build command: `npm run build`
-- Output directory: `apps/web/dist` (also declared in the repository's `vercel.json`)
-- Environment variable: `VITE_API_URL=https://studylinkbackend-4a7r.onrender.com`
+For local development, run `.\scripts\setup-supabase-env.ps1` in PowerShell. It securely prompts for the Supabase PostgreSQL URL, generates an independent `AUTH_SECRET`, and writes ignored `.env.local`. Then run `npm run dev`.
 
-Connect the Vercel project to `1118eugene/studylink` with `main` as its production branch and enable automatic deployments. Vercel then builds and publishes the frontend when changes are pushed or merged to `main`.
+Uploaded files currently use local filesystem storage. Vercel function storage is ephemeral, so configure durable Supabase Storage integration before relying on uploads in a deployed environment.
 
-Set `VITE_API_URL` for each Vercel environment that needs it (Production, Preview, and Development). The app's API client uses same-origin/local fallbacks during development, so configure the deployed Render URL in Vercel.
-
-### Render API
-
-The root `render.yaml` describes the Docker web service. Verify the Render service uses:
-
-- Runtime: Docker
-- Dockerfile path: `./Dockerfile`
-- Docker context: `.`
-- Health check path: `/api/health`
-
-Configure these Render environment variables:
-
-- `DATABASE_URL`: the PostgreSQL connection URL for the production database.
-- `AUTH_SECRET`: a strong, private random secret.
-- `CORS_ORIGIN`: `https://studylink-kappa.vercel.app` plus any other deployed frontend origin(s), comma-separated.
-
-Render provides `PORT`; the container defaults to `4000` for local Docker use and listens on the supplied port. The service health check uses `/api/health`.
+The public site is installable as a Progressive Web App from `/install`. A standalone Android APK is not currently available; Android users can install the web app from Chrome. iPhone and iPad users can use Safari's Share > Add to Home Screen flow. Play Store and Apple App Store distribution require separately registering and publishing the Expo app.
 
 ## Database migrations
 
-With `DATABASE_URL` set to the PostgreSQL database, apply pending migrations from the repository root:
+Apply the current Supabase migrations from the repository root with:
 
 ```bash
 npm run migrate
 ```
 
-Migration files are in `apps/api/backend/db/migrations` (`001_init.sql` through `008_report_workflows.sql`). This includes the content moderation schema in `007_content_reports.sql` and its workflow updates in `008_report_workflows.sql`. Do not point this command at production until the target database and migration timing have been confirmed.
+The command uses the configured `DATABASE_URL` and records applied filenames in `schema_migrations`. On the Render Docker service, migrations run before the API starts.
 
-Uploaded files default to `apps/api/public/uploads`. A deployed service needs durable, access-controlled file storage before uploads can be considered production-ready.
+To insert the clearly marked synthetic sample courses and resources into a configured database, run:
+
+```bash
+node --env-file=.env.local apps/api/scripts/seed.js
+```
+
+The seed is safe to rerun and does not replace existing catalogue rows.
 
 ## Build and tests
 

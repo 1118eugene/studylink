@@ -63,24 +63,28 @@ function DiscoverClassmates() {
             <p>Search by name, university, or major, then narrow down by course code.</p>
           </div>
           <div className="toolbar-actions">
-            <input
-              type="text"
-              placeholder="Search by name, university, or major"
-              value={searchTerm}
-              onChange={(event) => setSearchTerm(event.target.value)}
-              className="search-input"
-              aria-label="Search classmates by name, university, or major"
-            />
-            <select
-              value={selectedCourse}
-              onChange={(event) => setSelectedCourse(event.target.value)}
-              className="filter-select"
-              aria-label="Filter classmates by course"
-            >
-              {courseOptions.map((course) => (
-                <option key={course}>{course}</option>
-              ))}
-            </select>
+            <label className="form-group">
+              Search classmates
+              <input
+                type="text"
+                placeholder="Search by name, university, or major"
+                value={searchTerm}
+                onChange={(event) => setSearchTerm(event.target.value)}
+                className="search-input"
+              />
+            </label>
+            <label className="form-group">
+              Course
+              <select
+                value={selectedCourse}
+                onChange={(event) => setSelectedCourse(event.target.value)}
+                className="filter-select"
+              >
+                {courseOptions.map((course) => (
+                  <option key={course}>{course}</option>
+                ))}
+              </select>
+            </label>
           </div>
         </section>
 

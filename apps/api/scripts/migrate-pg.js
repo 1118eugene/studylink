@@ -7,8 +7,9 @@ import { Client } from 'pg';
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 const rootDir = path.resolve(__dirname, '..');
+const repositoryRoot = path.resolve(rootDir, '..', '..');
+const migrationDir = path.resolve(repositoryRoot, 'supabase', 'migrations');
 const dbDir = path.resolve(rootDir, 'backend', 'db');
-const migrationDir = path.resolve(dbDir, 'migrations');
 const seedDir = path.resolve(dbDir, 'seeds');
 
 const args = process.argv.slice(2);
@@ -26,8 +27,10 @@ function getSqlFiles(directory) {
 }
 
 async function run() {
-  // Enable SSL for hosted providers (Render, Heroku). For local dev this is harmless.
-  const client = new Client({ connectionString: databaseUrl, ssl: { rejectUnauthorized: false } });
+  const ssl = process.env.PGSSLMODE === 'require' || process.env.NODE_ENV === 'production'
+    ? { rejectUnauthorized: false }
+    : undefined;
+  const client = new Client({ connectionString: databaseUrl, ssl });
   await client.connect();
 
   // Ensure migration table
@@ -76,6 +79,6 @@ async function run() {
 }
 
 run().catch((err) => {
-  console.error(err);
+  console.error(`Database migration failed: ${err instanceof Error ? err.message : 'unknown error'}`);
   process.exit(1);
 });

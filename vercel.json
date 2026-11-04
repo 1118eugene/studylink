@@ -2,6 +2,16 @@
   "buildCommand": "npm run build",
   "outputDirectory": "apps/web/dist",
   "rewrites": [
-    { "source": "/(.*)", "destination": "/index.html" }
+    { "source": "/downloads/studylink-android.apk", "destination": "/api/index?__api_path=downloads/studylink-android.apk" },
+    { "source": "/api/:apiPath((?!index(?:/|$)).*)", "destination": "/api/index?__api_path=:apiPath" },
+    { "source": "/:path((?!api(?:/|$)).*)", "destination": "/index.html" }
+  ],
+  "headers": [
+    {
+      "source": "/sw.js",
+      "headers": [
+        { "key": "Cache-Control", "value": "no-cache" }
+      ]
+    }
   ]
 }

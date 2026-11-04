@@ -1,6 +1,6 @@
 import { Link, NavLink, useNavigate } from 'react-router-dom';
 import { clearStoredAuth, getStoredUser, getInitials } from '../lib/session';
-import logo from '../assets/images/studylinklogo.png';
+import logo from '../assets/images/studylinklogo.webp';
 
 function AuthHeader() {
   const navigate = useNavigate();

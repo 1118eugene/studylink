@@ -9,6 +9,26 @@ export const getStoredToken = () => {
   return localStorage.getItem('token') || '';
 };
 
+function clearSession() {
+  if (typeof localStorage === 'undefined') return;
+  localStorage.removeItem('token');
+  localStorage.removeItem('user');
+}
+
+function isJwtExpired(token: string) {
+  if (!token || !token.includes('.')) return false;
+  const [, payloadPart] = token.split('.');
+  if (!payloadPart) return false;
+
+  try {
+    const normalized = payloadPart.replace(/-/g, '+').replace(/_/g, '/');
+    const decoded = JSON.parse(atob(normalized.padEnd(Math.ceil(normalized.length / 4) * 4, '=')));
+    return typeof decoded.exp === 'number' && Date.now() >= decoded.exp * 1000;
+  } catch {
+    return false;
+  }
+}
+
 async function tryFetch(url: string, init: RequestInit): Promise<Response | null> {
   try {
     return await fetch(url, init);
@@ -17,21 +37,24 @@ async function tryFetch(url: string, init: RequestInit): Promise<Response | null
   }
 }
 
-export const apiFetch = async (path: string, options: RequestInit = {}): Promise<Response> => {
+export const rawApiFetch = async (path: string, options: RequestInit = {}): Promise<Response> => {
   const headers = new Headers(options.headers || {});
   const hasBody = typeof options.body !== 'undefined' && options.body !== null;
   const isFormData = typeof FormData !== 'undefined' && options.body instanceof FormData;
+  const token = getStoredToken();
+
+  if (token && isJwtExpired(token)) {
+    clearSession();
+    throw new Error('Session expired. Please sign in again.');
+  }
 
   if (hasBody && !isFormData && !headers.has('Content-Type')) {
     headers.set('Content-Type', 'application/json');
   }
 
-  const token = getStoredToken();
   if (token && !headers.has('Authorization')) {
     headers.set('Authorization', 'Bearer ' + token);
   }
-
-  
 
   const init: RequestInit = {
     ...options,
@@ -39,31 +62,47 @@ export const apiFetch = async (path: string, options: RequestInit = {}): Promise
   };
 
   const primaryUrl = `${API_BASE}${path}`;
-  const resp = await tryFetch(primaryUrl, init);
-  // If primary fetch failed (network) try fallback
-  if (!resp) {
+  return fetch(primaryUrl, init);
+};
+
+export const apiFetch = async (path: string, options: RequestInit = {}): Promise<Response> => {
+  try {
+    const resp = await rawApiFetch(path, options);
+    if (resp.ok) return resp;
+
+    if (resp.status === 401 || resp.status === 403) {
+      if (typeof window !== 'undefined') {
+        clearSession();
+        const currentPath = window.location.pathname;
+        if (currentPath !== '/login' && currentPath !== '/signup') {
+          window.location.replace('/login');
+        }
+      }
+    }
+
+    if (resp.status >= 500 || resp.status === 404) {
+      if (typeof window !== 'undefined' && FALLBACK_BACKEND) {
+        const fallbackUrl = `${FALLBACK_BACKEND}${path}`;
+        const fallbackResp = await tryFetch(fallbackUrl, {
+          ...options,
+          headers: new Headers(options.headers || {}),
+        });
+        if (fallbackResp) return fallbackResp;
+      }
+    }
+
+    return resp;
+  } catch (error) {
     if (FALLBACK_BACKEND) {
       const fallbackUrl = `${FALLBACK_BACKEND}${path}`;
-      const fallbackResp = await tryFetch(fallbackUrl, init);
+      const fallbackResp = await tryFetch(fallbackUrl, {
+        ...options,
+        headers: new Headers(options.headers || {}),
+      });
       if (fallbackResp) return fallbackResp;
     }
-    throw new Error('Network request failed to API (primary and fallback)');
+    throw error;
   }
-
-  // If primary responded with OK, return
-  if (resp.ok) return resp;
-
-  // If primary returned a server error or not found, try fallback host
-  if (resp.status >= 500 || resp.status === 404) {
-    if (typeof window !== 'undefined') {
-      const fallbackUrl = `${FALLBACK_BACKEND}${path}`;
-      const fallbackResp = await tryFetch(fallbackUrl, init);
-      if (fallbackResp) return fallbackResp;
-    }
-  }
-
-  // Otherwise return the primary response (e.g., 401/403/client errors)
-  return resp;
 };
 export function isProtectedUploadUrl(value: string) {
   try {

@@ -8,7 +8,7 @@ function HeroSection() {
           <div className="hero-badge">Academic ecosystem for university success</div>
 
           <h1 className="hero-landing-title">
-            One place for courses, study groups, library resources, and AI academic support.
+            One place for courses, study groups, learning resources, and course guidance.
           </h1>
 
           <p className="hero-landing-description">
@@ -17,27 +17,28 @@ function HeroSection() {
           </p>
 
           <div className="hero-landing-actions">
-            <Link to="/signup" className="button button-primary">Get started</Link>
+            <Link to="/signup" className="button button-primary">Create free account</Link>
+            <Link to="/install" className="button button-secondary button-signin">Download app</Link>
             <Link to="/login" className="button button-secondary">Sign in</Link>
           </div>
         </div>
 
         <div className="hero-landing-summary-grid">
           <article className="hero-stat-card">
-            <span className="hero-stat-value">50+</span>
-            <span className="hero-stat-label">Courses catalog</span>
+            <span className="hero-stat-value">Courses</span>
+            <span className="hero-stat-label">Explore the catalogue</span>
           </article>
           <article className="hero-stat-card">
-            <span className="hero-stat-value">1200+</span>
-            <span className="hero-stat-label">Academic resources</span>
+            <span className="hero-stat-value">Study groups</span>
+            <span className="hero-stat-label">Find course peers</span>
           </article>
           <article className="hero-stat-card">
-            <span className="hero-stat-value">30+</span>
-            <span className="hero-stat-label">Study groups</span>
+            <span className="hero-stat-value">Resources</span>
+            <span className="hero-stat-label">Save learning materials</span>
           </article>
           <article className="hero-stat-card">
-            <span className="hero-stat-value">24/7</span>
-            <span className="hero-stat-label">Ask StudyLink AI</span>
+            <span className="hero-stat-value">Guidance</span>
+            <span className="hero-stat-label">Course support tools</span>
           </article>
         </div>
       </div>
@@ -46,4 +47,3 @@ function HeroSection() {
 }
 
 export default HeroSection;
-

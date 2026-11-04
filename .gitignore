@@ -4,12 +4,16 @@ build/
 .expo/
 apps/mobile/web-build/
 apps/mobile/dist/
+apps/mobile/android/
 .env
 .env.*
 !.env.example
 !**/.env.example
+supabase-migration-backup-*
+supabase-migration-backup-*/*
 apps/api/backend/data.local.json
 apps/api/backend/data.local.*.bak.json
+data.json
 apps/api/public/uploads/*
 .DS_Store
 npm-debug.log*
@@ -17,3 +21,4 @@ yarn-debug.log*
 yarn-error.log*
 .idea/
 .vscode/
+.vercel

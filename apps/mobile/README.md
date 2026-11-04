@@ -12,7 +12,7 @@ copy .env.example .env
 npm run dev:mobile
 ```
 
-Set `EXPO_PUBLIC_API_URL` to the backend origin (for a physical device, use the computer's LAN IP instead of `localhost`). Do not put database credentials, `AUTH_SECRET`, or user passwords in this file. To run in a browser from the workspace root, use `npm run dev:mobile:web`.
+The app defaults to the live StudyLink API at `https://studylink-kappa.vercel.app`. For local development, set `EXPO_PUBLIC_API_URL` to the API origin (for a physical device, use the computer's LAN IP instead of `localhost`). Do not put database credentials, `AUTH_SECRET`, or user passwords in this file. To run in a browser from the workspace root, use `npm run dev:mobile:web`.
 
 ## Implemented mobile flow
 

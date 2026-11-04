@@ -128,9 +128,15 @@ function NotificationBell() {
 
   useEffect(() => {
     void refreshServerNotifications();
+    const poll = window.setInterval(() => {
+      void refreshServerNotifications();
+    }, 30000);
     const handleUpdate = () => setLocalNotifications(loadNotifications());
     window.addEventListener('StudyLinkNotificationsUpdated', handleUpdate);
-    return () => window.removeEventListener('StudyLinkNotificationsUpdated', handleUpdate);
+    return () => {
+      window.clearInterval(poll);
+      window.removeEventListener('StudyLinkNotificationsUpdated', handleUpdate);
+    };
   }, []);
 
   useEffect(() => {

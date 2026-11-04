@@ -1,4 +1,4 @@
-import { useMemo, useState, type FormEvent } from 'react';
+import { useEffect, useMemo, useState, type FormEvent } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { buildStudyLinkAiResponse, getAllCatalogCourses } from '../lib/studylinkContent';
 import { Card } from '../components/Card';
@@ -17,6 +17,11 @@ function StudyLinkAI() {
   const [reportMessage, setReportMessage] = useState('');
   const [reportError, setReportError] = useState('');
   const [reporting, setReporting] = useState(false);
+  const [providerEnabled, setProviderEnabled] = useState<boolean | null>(null);
+  const [providerConfigured, setProviderConfigured] = useState(false);
+  const [providerReply, setProviderReply] = useState('');
+  const [providerError, setProviderError] = useState('');
+  const [asking, setAsking] = useState(false);
   const courses = getAllCatalogCourses();
 
   const response = useMemo(
@@ -25,6 +30,45 @@ function StudyLinkAI() {
   );
 
   const activeCourse = courses.find((course) => course.code === selectedCourseCode) || courses[0];
+
+  useEffect(() => {
+    let active = true;
+    apiFetch('/api/ai/status')
+      .then(async (result) => {
+        const payload = await result.json();
+        if (!result.ok) throw new Error(payload.message || 'AI status is unavailable.');
+        if (active) {
+          setProviderEnabled(Boolean(payload.provider?.enabled));
+          setProviderConfigured(Boolean(payload.provider?.configured));
+        }
+      })
+      .catch(() => {
+        if (active) setProviderEnabled(null);
+      });
+    return () => { active = false; };
+  }, []);
+
+  async function askStudyLinkAI() {
+    setAsking(true);
+    setProviderError('');
+    setProviderReply('');
+    try {
+      const result = await apiFetch('/api/ai/ask', {
+        method: 'POST',
+        body: JSON.stringify({ courseCode: selectedCourseCode, prompt: question }),
+      });
+      const payload = await result.json();
+      if (!result.ok) throw new Error(payload.message || 'StudyLink AI could not answer. Try again later.');
+      if (typeof payload.reply !== 'string' || !payload.reply.trim()) {
+        throw new Error('StudyLink AI returned no guidance. Try again later.');
+      }
+      setProviderReply(payload.reply);
+    } catch (error) {
+      setProviderError(error instanceof Error ? error.message : 'StudyLink AI is unavailable. Try again later.');
+    } finally {
+      setAsking(false);
+    }
+  }
 
   async function reportResponse(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -36,7 +80,7 @@ function StudyLinkAI() {
         method: 'POST',
         body: JSON.stringify({
           courseCode: selectedCourseCode,
-          responseHeadline: response.headline,
+          responseHeadline: (providerReply || response.headline).slice(0, 160),
           reason: reportReason,
           details: reportDetails.trim(),
         }),
@@ -67,12 +111,17 @@ function StudyLinkAI() {
         />
 
         <aside className="dashboard-notice" aria-label="AI privacy and verification notice">
-          <strong>Prototype, privacy, and verification notice</strong>
+          <strong>Privacy and verification notice</strong>
           <p>
-            This study assistant uses local course guidance and curated resources; it is not connected to an external AI provider.
-            Your typed prompt is processed in this app and is not sent to an AI provider. Check study guidance against official
-            course materials and your lecturer’s instructions. If you report a response, StudyLink stores only its course,
-            heading, your reason, and optional note—not your prompt or the full response.
+            {providerEnabled === true && providerConfigured
+              ? 'StudyLink AI sends your prompt and selected course context through its gateway after redacting your account name and email.'
+              : providerEnabled === true
+                ? 'StudyLink AI is enabled but its provider is not configured; local course guidance remains available.'
+                : providerEnabled === false
+                  ? 'The external AI provider is disabled. Local course guidance and curated resources remain available, and your prompt is not sent to a provider.'
+                  : 'The AI provider status could not be checked. Local course guidance remains available.'}{' '}
+            Check study guidance against official course materials and your lecturer’s instructions. If you report a response,
+            StudyLink stores only its course, heading, your reason, and optional note—not your prompt or the full response.
           </p>
         </aside>
 
@@ -84,7 +133,7 @@ function StudyLinkAI() {
           <div className="form-grid form-grid-two">
             <label>
               Course
-              <select value={selectedCourseCode} onChange={(event) => { setSelectedCourseCode(event.target.value); setReportMessage(''); }}>
+              <select value={selectedCourseCode} onChange={(event) => { setSelectedCourseCode(event.target.value); setReportMessage(''); setProviderReply(''); }}>
                 {courses.map((course) => (
                   <option key={course.code} value={course.code}>
                     {course.code} - {course.title}
@@ -94,7 +143,7 @@ function StudyLinkAI() {
             </label>
             <label>
               Prompt idea
-              <select value={question} onChange={(event) => { setQuestion(event.target.value); setReportMessage(''); }}>
+              <select value={question} onChange={(event) => { setQuestion(event.target.value); setReportMessage(''); setProviderReply(''); }}>
                 {activeCourse.aiPrompts.map((prompt) => (
                   <option key={prompt} value={prompt}>{prompt}</option>
                 ))}
@@ -107,16 +156,21 @@ function StudyLinkAI() {
             <textarea
               className="studylink-input"
               value={question}
-              onChange={(event) => { setQuestion(event.target.value); setReportMessage(''); }}
+              onChange={(event) => { setQuestion(event.target.value); setReportMessage(''); setProviderReply(''); }}
               placeholder="Ask for notes, summaries, MCQs, explanations, or revision steps."
+              maxLength={2000}
             />
           </label>
 
           <div className="detail-action-row">
             <span className="panel-pill" style={{ fontSize: '0.9rem' }}>
-              Guidance updates live as you type.
+              Prompt limit: 2,000 characters.
             </span>
+            <button type="button" className="button button-primary" onClick={askStudyLinkAI} disabled={asking}>
+              {asking ? 'Requesting guidance…' : 'Generate AI guidance'}
+            </button>
           </div>
+          {providerError ? <p className="form-error" role="alert">{providerError} Your question is still here; you can retry or use the local guidance below.</p> : null}
         </section>
 
         <section className="detail-panel">
@@ -137,32 +191,35 @@ function StudyLinkAI() {
         {selectedTab === 'guidance' ? (
           <section className="detail-panel">
             <div className="section-header">
-              <h2>{response.headline}</h2>
+              <h2>{providerReply ? `StudyLink AI guidance for ${selectedCourseCode}` : response.headline}</h2>
               <span className="panel-pill">AI study response</span>
             </div>
-            <p>{response.explanation}</p>
-            <Card.Section label="Focus areas">
+            <p style={{ whiteSpace: providerReply ? 'pre-wrap' : undefined }}>{providerReply || response.explanation}</p>
+            {!providerReply ? <Card.Section label="Focus areas">
               <ul className="detail-list compact-list">
                 {response.focusAreas?.map((area) => (
                   <li key={area}>{area}</li>
                 ))}
               </ul>
             </Card.Section>
-            <Card.Section label="Study tips">
+            : null}
+            {!providerReply ? <Card.Section label="Study tips">
               <ul className="detail-list compact-list">
                 {response.studyTips?.map((tip) => (
                   <li key={tip}>{tip}</li>
                 ))}
               </ul>
             </Card.Section>
-            <Card.Section label="Action steps">
+            : null}
+            {!providerReply ? <Card.Section label="Action steps">
               <ul className="detail-list compact-list">
                 {response.nextSteps.map((step) => (
                   <li key={step}>{step}</li>
                 ))}
               </ul>
             </Card.Section>
-            <Card.Section label="Peer advice">{response.peerAdvice}</Card.Section>
+            : null}
+            {!providerReply ? <Card.Section label="Peer advice">{response.peerAdvice}</Card.Section> : null}
             <form className="ai-response-report" onSubmit={reportResponse}>
               <div>
                 <h3>Report this study response</h3>

@@ -1,6 +1,8 @@
 import assert from 'node:assert/strict';
-import { spawn } from 'node:child_process';
+import crypto from 'node:crypto';
+import { spawn, spawnSync } from 'node:child_process';
 import fs from 'node:fs';
+import http from 'node:http';
 import net from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
@@ -11,8 +13,47 @@ const apiDirectory = path.resolve(scriptDirectory, '..');
 const serverPath = path.join(apiDirectory, 'backend', 'server.js');
 const testDirectory = fs.mkdtempSync(path.join(os.tmpdir(), 'studylink-api-test-'));
 const authSecret = 'studylink-api-test-secret-not-for-production';
+const missingProductionSecret = spawnSync(process.execPath, [
+  '--input-type=module',
+  '-e',
+  "import('./backend/lib/auth.js')",
+], {
+  cwd: apiDirectory,
+  env: { ...process.env, NODE_ENV: 'production', AUTH_SECRET: '' },
+  encoding: 'utf8',
+});
+assert.notEqual(missingProductionSecret.status, 0, 'production auth must fail when AUTH_SECRET is missing');
+assert.match(missingProductionSecret.stderr, /AUTH_SECRET must be configured before starting the API/);
 process.env.AUTH_SECRET = authSecret;
-const { hashPassword } = await import('../backend/lib/auth.js');
+const { createAuthToken, hashPassword, verifyAuthToken, verifyPassword } = await import('../backend/lib/auth.js');
+const { isAiEnabled } = await import('../backend/ai/gateway.js');
+const previousAiEnabled = process.env.AI_ENABLED;
+process.env.AI_ENABLED = 'false';
+assert.equal(isAiEnabled(), false, 'AI_ENABLED=false must disable provider requests');
+process.env.AI_ENABLED = 'true';
+assert.equal(isAiEnabled(), true, 'AI_ENABLED=true must enable provider requests');
+if (previousAiEnabled === undefined) delete process.env.AI_ENABLED;
+else process.env.AI_ENABLED = previousAiEnabled;
+const hashedTestPassword = hashPassword('LocalTestPassword!123');
+assert.match(hashedTestPassword, /^\$2[aby]\$/);
+assert.equal(verifyPassword('LocalTestPassword!123', hashedTestPassword), true);
+assert.equal(verifyPassword('wrong-password', hashedTestPassword), false);
+const testToken = createAuthToken({ id: 1, email: 'test@example.test', name: 'Test Student', role: 'student' });
+const tokenPayload = JSON.parse(Buffer.from(testToken.split('.')[1], 'base64url').toString('utf8'));
+assert.equal(tokenPayload.exp - tokenPayload.iat, 12 * 60 * 60, 'signed tokens must expire after 12 hours');
+assert.equal(verifyAuthToken(testToken).sub, '1');
+
+function createExpiredToken(secret, userId) {
+  const header = Buffer.from(JSON.stringify({ alg: 'HS256', typ: 'JWT' })).toString('base64url');
+  const payload = Buffer.from(JSON.stringify({
+    sub: String(userId),
+    iat: 1,
+    exp: 2,
+  })).toString('base64url');
+  const signingInput = `${header}.${payload}`;
+  const signature = crypto.createHmac('sha256', secret).update(signingInput).digest('base64url');
+  return `${signingInput}.${signature}`;
+}
 
 function getAvailablePort() {
   return new Promise((resolve, reject) => {
@@ -82,9 +123,39 @@ async function waitForServer(baseUrl, child, getOutput) {
 }
 
 async function main() {
-  const statePath = path.join(testDirectory, 'data.json');
+  const statePath = path.join(testDirectory, 'test-state.json');
   const uploadPath = path.join(testDirectory, 'uploads');
   const adminPassword = 'LocalTestAdmin!123';
+  const providerPort = await getAvailablePort();
+  let providerUnavailable = false;
+  let lastProviderRequest = null;
+  const providerServer = http.createServer((req, res) => {
+    let body = '';
+    req.setEncoding('utf8');
+    req.on('data', (chunk) => { body += chunk; });
+    req.on('end', () => {
+      if (req.headers.authorization !== 'Bearer studylink-test-provider-key') {
+        res.writeHead(401);
+        res.end();
+        return;
+      }
+      lastProviderRequest = JSON.parse(body);
+      res.setHeader('Content-Type', 'application/json');
+      if (providerUnavailable) {
+        res.writeHead(503);
+        res.end(JSON.stringify({ message: 'Synthetic provider outage.' }));
+        return;
+      }
+      res.writeHead(200);
+      res.end(JSON.stringify({
+        reply: 'Guidance for Test Student One. Email: student1@test.studylink.local.',
+      }));
+    });
+  });
+  await new Promise((resolve, reject) => {
+    providerServer.once('error', reject);
+    providerServer.listen(providerPort, '127.0.0.1', resolve);
+  });
   fs.writeFileSync(statePath, JSON.stringify({
     users: [{
       id: 1,
@@ -115,6 +186,9 @@ async function main() {
       STUDYLINK_DATA_PATH: statePath,
       STUDYLINK_UPLOADS_PATH: uploadPath,
       CORS_ORIGIN: baseUrl,
+      AI_ENABLED: 'true',
+      AI_PROVIDER_URL: `http://127.0.0.1:${providerPort}/study`,
+      AI_PROVIDER_KEY: 'studylink-test-provider-key',
     },
     stdio: ['ignore', 'pipe', 'pipe'],
   });
@@ -125,6 +199,22 @@ async function main() {
     await waitForServer(baseUrl, child, () => output);
     await expectStatus(baseUrl, '/api/groups', 401);
 
+    const invalidSignup = await expectStatus(baseUrl, '/api/auth/signup', 400, {
+      method: 'POST',
+      body: { fullName: 'Incomplete Student', email: 'incomplete@test.studylink.local', password: 'SyntheticDoNotEcho!123' },
+    });
+    assert.equal(JSON.stringify(invalidSignup).includes('SyntheticDoNotEcho!123'), false, 'validation errors must not echo submitted passwords');
+    await expectStatus(baseUrl, '/api/auth/signup', 400, {
+      method: 'POST',
+      body: {
+        fullName: 'Weak Password Student',
+        email: 'weak@test.studylink.local',
+        password: 'weakpass',
+        institution: 'Test University',
+        programme: 'Computing',
+      },
+    });
+
     const adminLogin = await expectStatus(baseUrl, '/api/auth/login', 200, {
       method: 'POST',
       body: { email: 'admin@test.studylink.local', password: adminPassword },
@@ -132,13 +222,30 @@ async function main() {
     const adminToken = adminLogin.token;
     const adminUsers = (await expectStatus(baseUrl, '/api/admin/users', 200, { token: adminToken })).users;
     assert.equal(adminUsers.length, 1);
+    const publicAiStatus = (await expectStatus(baseUrl, '/api/ai/status', 200)).provider;
+    assert.equal(publicAiStatus.actor, 'external-ai-provider');
+    assert.equal(publicAiStatus.connected, false);
+    assert.equal(publicAiStatus.lastSeenAt, null);
+    assert.ok(Number.isFinite(Date.parse(publicAiStatus.statusCheckedAt)));
+    assert.equal(publicAiStatus.externalRequestsTracked, false);
+    assert.equal('curatedLinks' in publicAiStatus, false);
+    await expectStatus(baseUrl, '/api/downloads/studylink-android.apk', 302, { token });
+    await expectStatus(baseUrl, `/api/admin/users/${adminLogin.user.id}/role`, 400, {
+      token: adminToken,
+      method: 'PATCH',
+      body: { role: 'moderator' },
+    });
     const auditEvents = (await expectStatus(baseUrl, '/api/admin/audit', 200, { token: adminToken })).events;
     assert.ok(Array.isArray(auditEvents));
     const providerStatus = (await expectStatus(baseUrl, '/api/admin/ai-provider', 200, { token: adminToken })).provider;
     assert.equal(providerStatus.connected, false);
-    assert.equal(providerStatus.mode, 'curated-prototype');
+    assert.equal(providerStatus.mode, 'provider-gateway');
     assert.ok(Number.isInteger(providerStatus.curatedLinks));
     assert.ok(Array.isArray(providerStatus.recentLinks));
+    assert.ok(Number.isFinite(Date.parse(providerStatus.statusCheckedAt)));
+
+    const expiredToken = createExpiredToken(authSecret, adminLogin.user.id);
+    await expectStatus(baseUrl, '/api/profile', 401, { token: expiredToken });
 
     const student1Signup = await expectStatus(baseUrl, '/api/auth/signup', 201, {
       method: 'POST',
@@ -150,7 +257,50 @@ async function main() {
         program: 'Computing',
       },
     });
+    assert.equal('password_hash' in student1Signup.user, false, 'signup response must not expose the password hash');
+    const storedStudent = JSON.parse(fs.readFileSync(statePath, 'utf8')).users
+      .find((user) => user.email === 'student1@test.studylink.local');
+    assert.match(storedStudent.password_hash, /^\$2[aby]\$/);
     const student1Token = student1Signup.token;
+    await expectStatus(baseUrl, `/api/admin/users/${adminLogin.user.id}/role`, 403, {
+      token: student1Token,
+      method: 'PATCH',
+      body: { role: 'student' },
+    });
+    const studentAiStatus = (await expectStatus(baseUrl, '/api/ai/status', 200, { token: student1Token })).provider;
+    assert.equal(studentAiStatus.actor, 'external-ai-provider');
+    assert.equal(studentAiStatus.connected, false);
+    assert.equal('recentLinks' in studentAiStatus, false);
+    await expectStatus(baseUrl, `/api/admin/users/${student1Signup.user.id}/role`, 400, {
+      token: adminToken,
+      method: 'PATCH',
+      body: { role: 'moderator' },
+    });
+    await expectStatus(baseUrl, `/api/admin/users/${student1Signup.user.id}/role`, 200, {
+      token: adminToken,
+      method: 'PATCH',
+      body: { role: 'admin' },
+    });
+    await expectStatus(baseUrl, `/api/admin/users/${adminLogin.user.id}/role`, 400, {
+      token: adminToken,
+      method: 'PATCH',
+      body: { role: 'moderator' },
+    });
+    await expectStatus(baseUrl, `/api/admin/users/${student1Signup.user.id}/role`, 200, {
+      token: adminToken,
+      method: 'PATCH',
+      body: { role: 'student' },
+    });
+    await expectStatus(baseUrl, `/api/admin/users/${student1Signup.user.id}/role`, 400, {
+      token: adminToken,
+      method: 'PATCH',
+      body: { role: 'owner' },
+    });
+    await expectStatus(baseUrl, `/api/admin/users/${adminLogin.user.id}/role`, 400, {
+      token: adminToken,
+      method: 'PATCH',
+      body: { role: 'moderator' },
+    });
     await expectStatus(baseUrl, '/api/admin/audit', 403, { token: student1Token });
     await expectStatus(baseUrl, '/api/admin/ai-provider', 403, { token: student1Token });
     const aiResponseReport = await expectStatus(baseUrl, '/api/ai/report', 201, {
@@ -209,24 +359,98 @@ async function main() {
 
     const courses = (await expectStatus(baseUrl, '/api/courses', 200, { token: student1Token })).courses;
     assert.ok(courses.length > 0, 'default local courses should be available');
-    const courseId = courses[0].id;
+    const aiCourse = courses[0];
+    const aiPrompt = `Explain this to Test Student One at student1@test.studylink.local: ${'x'.repeat(2200)}`;
+    const aiResult = await expectStatus(baseUrl, '/api/ai/ask', 200, {
+      token: student1Token,
+      method: 'POST',
+      body: { courseCode: aiCourse.code, prompt: aiPrompt },
+    });
+    assert.equal(aiResult.courseCode, aiCourse.code);
+    assert.ok(aiResult.reply.includes('[redacted name]'));
+    assert.equal(aiResult.reply.includes('student1@test.studylink.local'), false);
+    assert.equal(lastProviderRequest.course.title, aiCourse.title);
+    assert.equal(lastProviderRequest.prompt.includes('Test Student One'), false);
+    assert.equal(lastProviderRequest.prompt.includes('student1@test.studylink.local'), false);
+    assert.ok(lastProviderRequest.prompt.length <= 2000, 'AI gateway must apply a prompt length limit');
+    providerUnavailable = true;
+    await expectStatus(baseUrl, '/api/ai/ask', 503, {
+      token: student1Token,
+      method: 'POST',
+      body: { courseCode: aiCourse.code, prompt: 'Explain a course concept.' },
+    });
+    assert.equal((await expectStatus(baseUrl, '/api/health', 200)).database, 'local-fallback', 'provider failure must not stop the API');
+    providerUnavailable = false;
+    const aiInteractions = JSON.parse(fs.readFileSync(statePath, 'utf8')).ai_interactions;
+    assert.equal(aiInteractions.length, 2);
+    assert.ok(aiInteractions.every((entry) => !entry.prompt_summary.includes('Test Student One')));
+    assert.ok(aiInteractions.every((entry) => !entry.prompt_summary.includes('student1@test.studylink.local')));
+    assert.equal(aiInteractions[1].status, 'provider_error');
+    const courseSearch = (await expectStatus(baseUrl, '/api/courses?search=APT', 200, { token: student1Token })).courses;
+    assert.ok(courseSearch.length > 0 && courseSearch.every((entry) => entry.code.includes('APT')));
+    const injectionSearch = (await expectStatus(
+      baseUrl,
+      `/api/courses?search=${encodeURIComponent("' OR 1=1 --")}`,
+      200,
+      { token: student1Token },
+    )).courses;
+    assert.equal(injectionSearch.length, 0, 'search input must not alter SQL query semantics');
+    const adminCourses = (await expectStatus(baseUrl, '/api/courses', 200, { token: adminToken })).courses;
+    const course = adminCourses.find((entry) => !entry.isEnrolled);
+    assert.ok(course, 'test catalogue should include a course the group creator has not enrolled in');
+    const courseId = course.id;
+    const courseDetails = (await expectStatus(baseUrl, `/api/courses/${courseId}`, 200, { token: student1Token })).course;
+    assert.ok(Array.isArray(courseDetails.groups));
+    assert.ok(Array.isArray(courseDetails.resources));
     assert.equal((await expectStatus(baseUrl, `/api/courses/${courseId}/enroll`, 200, { token: student1Token, method: 'POST' })).course.isEnrolled, true);
     assert.equal((await expectStatus(baseUrl, `/api/courses/${courseId}/enroll`, 200, { token: student1Token, method: 'DELETE' })).course.isEnrolled, false);
 
+    await expectStatus(baseUrl, '/api/groups', 403, {
+      token: adminToken,
+      method: 'POST',
+      body: { name: 'Unenrolled Study Group', goal: 'Test course enrolment rules.', courseCode: course.code },
+    });
+    await expectStatus(baseUrl, '/api/groups', 400, {
+      token: adminToken,
+      method: 'POST',
+      body: { name: 'Unknown Course Group', courseCode: 'NOT-A-COURSE' },
+    });
+    await expectStatus(baseUrl, '/api/groups', 400, {
+      token: adminToken,
+      method: 'POST',
+      body: { name: 'Course Group Missing Code', courseName: course.title },
+    });
+    await expectStatus(baseUrl, `/api/courses/${courseId}/enroll`, 200, { token: adminToken, method: 'POST' });
     const group = (await expectStatus(baseUrl, '/api/groups', 201, {
       token: adminToken,
       method: 'POST',
       body: {
         name: 'Test Study Group',
-        courseName: 'Test Course',
-        courseCode: 'TST101',
+        goal: 'Prepare together for the module assessment.',
+        groupRules: ['Be respectful and contribute.'],
+        courseName: course.title,
+        courseCode: course.code,
         joinRequirements: ['Confirm you meet the group requirements.'],
         capacity: 2,
       },
     })).group;
     await expectStatus(baseUrl, `/api/groups/${group.id}`, 200, { token: student1Signup.token });
+    await expectStatus(baseUrl, `/api/groups/${group.id}`, 403, {
+      token: student1Token,
+      method: 'PATCH',
+      body: { goal: 'Unauthorized change.' },
+    });
+    await expectStatus(baseUrl, `/api/groups/${group.id}/enroll`, 403, { token: student1Token, method: 'POST', body: { acceptedRequirements: true } });
+    await expectStatus(baseUrl, `/api/courses/${courseId}/enroll`, 200, { token: student1Token, method: 'POST' });
+    await expectStatus(baseUrl, `/api/courses/${courseId}/enroll`, 200, { token: student2Token, method: 'POST' });
     await expectStatus(baseUrl, `/api/groups/${group.id}/enroll`, 400, { token: student1Token, method: 'POST', body: {} });
     await expectStatus(baseUrl, `/api/groups/${group.id}/enroll`, 200, { token: student1Token, method: 'POST', body: { acceptedRequirements: true } });
+    const alreadyMember = await expectStatus(baseUrl, `/api/groups/${group.id}/enroll`, 200, {
+      token: student1Token,
+      method: 'POST',
+      body: { acceptedRequirements: true },
+    });
+    assert.equal(alreadyMember.group.members, 2, 'joining twice must not add another membership');
     await expectStatus(baseUrl, `/api/groups/${group.id}/enroll`, 409, { token: student2Token, method: 'POST', body: { acceptedRequirements: true } });
 
     const session = (await expectStatus(baseUrl, '/api/sessions', 201, {
@@ -234,11 +458,23 @@ async function main() {
       method: 'POST',
       body: { groupId: group.id, title: 'Test Session', startsAt: '2030-01-01T12:00:00Z', location: 'Online' },
     })).session;
-    assert.equal((await expectStatus(baseUrl, `/api/sessions/${session.id}/enroll`, 200, { token: student1Token, method: 'POST' })).session.isEnrolled, true);
+    await expectStatus(baseUrl, `/api/sessions/${session.id}`, 403, {
+      token: student2Token,
+      method: 'PATCH',
+      body: { title: 'Unauthorized session edit' },
+    });
+    const enrolledSession = await expectStatus(baseUrl, `/api/sessions/${session.id}/enroll`, 200, { token: student1Token, method: 'POST' });
+    assert.equal(enrolledSession.session.isEnrolled, true);
+    assert.equal(enrolledSession.session.enrolledCount, 1, 'session response must include the attendance count');
     await expectStatus(baseUrl, `/api/sessions/${session.id}/enroll`, 403, { token: student2Token, method: 'POST' });
     assert.equal((await expectStatus(baseUrl, `/api/sessions/${session.id}/enroll`, 200, { token: student1Token, method: 'DELETE' })).session.isEnrolled, false);
     assert.equal((await expectStatus(baseUrl, `/api/sessions/${session.id}`, 200, { token: student1Token })).session.isEnrolled, false);
-    await expectStatus(baseUrl, `/api/groups/${group.id}/enroll`, 409, { token: adminToken, method: 'DELETE' });
+    assert.equal((await expectStatus(baseUrl, `/api/sessions/${session.id}`, 200, {
+      token: adminToken,
+      method: 'PATCH',
+      body: { status: 'Cancelled' },
+    })).session.status, 'Cancelled');
+    await expectStatus(baseUrl, `/api/groups/${group.id}/enroll`, 200, { token: adminToken, method: 'DELETE' });
     await expectStatus(baseUrl, `/api/groups/${group.id}/enroll`, 200, { token: student1Token, method: 'DELETE' });
 
     const report = (await expectStatus(baseUrl, '/api/reports', 201, {
@@ -246,6 +482,12 @@ async function main() {
       method: 'POST',
       body: { contentType: 'group', contentId: group.id, reason: 'Inappropriate content', details: 'Test report' },
     })).report;
+    await expectStatus(baseUrl, '/api/admin/reports', 403, { token: student1Token });
+    await expectStatus(baseUrl, `/api/admin/reports/${report.id}`, 403, {
+      token: student1Token,
+      method: 'PATCH',
+      body: { action: 'dismiss' },
+    });
     await expectStatus(baseUrl, '/api/admin/reports', 200, { token: adminToken });
     await expectStatus(baseUrl, `/api/admin/reports/${report.id}`, 200, {
       token: adminToken,
@@ -266,12 +508,53 @@ async function main() {
         resourceType: 'Guide',
         url: 'https://example.test/study-guide',
         sourceNote: 'Created for integration testing.',
-        courseCode: 'TST101',
+        courseCode: course.code,
       },
     })).resource;
     const resourceDetails = (await expectStatus(baseUrl, `/api/resources/${resource.id}`, 200, { token: student1Token })).resource;
     assert.equal(resourceDetails.sourceNote, 'Created for integration testing.');
-    assert.equal(resourceDetails.courseCode, 'TST101');
+    assert.equal(resourceDetails.courseCode, course.code);
+    assert.equal(resourceDetails.uploaderName, 'Test Student One');
+    await expectStatus(baseUrl, `/api/resources/${resource.id}/enroll`, 200, { token: student2Token, method: 'POST' });
+    const savedResource = (await expectStatus(baseUrl, '/api/my/resources', 200, { token: student2Token })).resources
+      .find((entry) => entry.id === resource.id);
+    assert.equal(savedResource.uploaderName, 'Test Student One');
+    const resourceAfterAccess = (await expectStatus(baseUrl, `/api/resources/${resource.id}`, 200, { token: student1Token })).resource;
+    assert.equal('accesses' in resourceAfterAccess, false, 'resource details must not list people who accessed it');
+    assert.equal(JSON.stringify(resourceAfterAccess).includes('student2@test.studylink.local'), false);
+    assert.equal(JSON.stringify(resourceAfterAccess).includes('Test Student Two'), false);
+    const listedResource = (await expectStatus(baseUrl, '/api/resources', 200, { token: student1Token })).resources
+      .find((entry) => entry.id === resource.id);
+    assert.equal(listedResource.uploaderName, 'Test Student One');
+    const resourceReport = (await expectStatus(baseUrl, '/api/reports', 201, {
+      token: student2Token,
+      method: 'POST',
+      body: { contentType: 'resource', contentId: resource.id, reason: 'Incorrect or misleading', details: 'Synthetic moderation test.' },
+    })).report;
+    await expectStatus(baseUrl, `/api/admin/reports/${resourceReport.id}`, 200, {
+      token: adminToken,
+      method: 'PATCH',
+      body: { action: 'remove' },
+    });
+    await expectStatus(baseUrl, `/api/resources/${resource.id}`, 404, { token: student1Token });
+    const escalationReport = (await expectStatus(baseUrl, '/api/reports', 201, {
+      token: student1Token,
+      method: 'POST',
+      body: { contentType: 'group', contentId: group.id, reason: 'Other', details: 'Synthetic escalation test.' },
+    })).report;
+    const escalationDecision = await expectStatus(baseUrl, `/api/admin/reports/${escalationReport.id}`, 200, {
+      token: adminToken,
+      method: 'PATCH',
+      body: { action: 'escalate' },
+    });
+    assert.equal(escalationDecision.status, 'escalated');
+    assert.equal(escalationDecision.decision, 'Escalated for further review.');
+    const escalationNotification = (await expectStatus(baseUrl, '/api/notifications', 200, { token: student1Token })).notifications
+      .find((notification) => notification.title === 'Report reviewed' && notification.message.includes('escalated'));
+    assert.ok(escalationNotification, 'reporter should be notified when a report is escalated');
+    const escalationAudit = (await expectStatus(baseUrl, '/api/admin/audit', 200, { token: adminToken })).events
+      .find((event) => event.action === 'report_escalate');
+    assert.ok(escalationAudit, 'report escalation should be audited');
 
     await expectStatus(baseUrl, '/api/notifications', 204, { token: student1Token, method: 'DELETE' });
     assert.equal((await expectStatus(baseUrl, '/api/notifications', 200, { token: student1Token })).notifications.length, 0);
@@ -282,6 +565,12 @@ async function main() {
       body: { filename: 'unsafe.exe', data: Buffer.from('test').toString('base64') },
     });
     assert.equal(unsupportedUpload.response.status, 400, 'disallowed uploads must be rejected');
+    const invalidPdfSignature = await request(baseUrl, '/api/uploads', {
+      token: student1Token,
+      method: 'POST',
+      body: { filename: 'not-really-a-pdf.pdf', data: Buffer.from('plain text').toString('base64') },
+    });
+    assert.equal(invalidPdfSignature.response.status, 400, 'file contents must match the declared file type');
     const oversizedUpload = await request(baseUrl, '/api/uploads', {
       token: student1Token,
       method: 'POST',
@@ -299,9 +588,20 @@ async function main() {
     const uploadedFile = await expectStatus(baseUrl, '/api/uploads', 201, {
       token: student1Token,
       method: 'POST',
-      body: { filename: 'study-notes.txt', data: Buffer.from(uploadedContent).toString('base64') },
+      body: {
+        filename: 'study-notes.txt',
+        data: Buffer.from(uploadedContent).toString('base64'),
+        title: 'Uploaded integration notes',
+        resourceType: 'note',
+        courseCode: course.code,
+        sourceNote: 'Synthetic test upload.',
+      },
     });
     assert.match(uploadedFile.url, /^\/api\/uploads\/[A-Za-z0-9][A-Za-z0-9_.-]*$/);
+    assert.equal(uploadedFile.resource.courseCode, course.code);
+    assert.equal(uploadedFile.resource.type, 'note');
+    assert.equal(uploadedFile.resource.sourceNote, 'Synthetic test upload.');
+    assert.equal(uploadedFile.resource.uploaderName, 'Test Student One');
     const uploadedFilename = uploadedFile.url.split('/').pop();
     assert.equal((await requestUploadedFile(baseUrl, uploadedFile.url)).status, 401, 'uploads must not be readable without authentication');
     assert.equal((await requestUploadedFile(baseUrl, `/uploads/${uploadedFilename}`)).status, 401, 'legacy upload URLs must also require authentication');
@@ -328,13 +628,58 @@ async function main() {
       body: { email: 'student2@test.studylink.local', password: 'LocalTestStudent!456' },
     });
 
-    console.log('API integration tests passed: auth, profile preferences/audit, course enrollment, group capacity/requirements/leave, session RSVP, moderation notifications, protected uploads, and suspension.');
+    const storedSuspendedStudent = JSON.parse(fs.readFileSync(statePath, 'utf8')).users
+      .find((user) => user.email === 'student2@test.studylink.local');
+    assert.equal(storedSuspendedStudent.status, 'suspended');
+    for (let attempt = 1; attempt <= 5; attempt += 1) {
+      await expectStatus(baseUrl, '/api/auth/login', 401, {
+        method: 'POST',
+        body: { email: 'student1@test.studylink.local', password: 'IncorrectPassword!123' },
+      });
+    }
+    await expectStatus(baseUrl, '/api/auth/login', 429, {
+      method: 'POST',
+      body: { email: 'student1@test.studylink.local', password: 'LocalTestStudent!123' },
+    });
+
+    const securityAuditEvents = (await expectStatus(baseUrl, '/api/admin/audit', 200, { token: adminToken })).events;
+    for (const action of ['sign_in', 'sign_in_failed', 'account_locked', 'user_role_changed', 'user_suspended']) {
+      assert.ok(securityAuditEvents.some((event) => event.action === action), `audit log should contain ${action}`);
+    }
+    assert.ok(securityAuditEvents.every((event) => event.module && event.description), 'audit rows should include module and description');
+    assert.ok(securityAuditEvents.some((event) => event.ip_address), 'audit rows should include the request IP address');
+    assert.equal(JSON.stringify(securityAuditEvents).includes('IncorrectPassword!123'), false, 'audit logs must not contain passwords');
+
+    for (let attempt = 0; attempt < 2; attempt += 1) {
+      await expectStatus(baseUrl, '/api/auth/login', 401, {
+        method: 'POST',
+        body: { email: 'rate-limit@example.test', password: 'UnknownPassword!123' },
+      });
+    }
+    await expectStatus(baseUrl, '/api/auth/login', 429, {
+      method: 'POST',
+      body: { email: 'rate-limit@example.test', password: 'UnknownPassword!123' },
+    });
+
+    for (let attempt = 0; attempt < 6; attempt += 1) {
+      await expectStatus(baseUrl, '/api/auth/signup', 400, {
+        method: 'POST',
+        body: { fullName: 'Incomplete Student', email: `signup-rate-${attempt}@test.studylink.local`, password: 'LocalTestStudent!123' },
+      });
+    }
+    await expectStatus(baseUrl, '/api/auth/signup', 429, {
+      method: 'POST',
+      body: { fullName: 'Rate Limited Student', email: 'signup-rate-limited@test.studylink.local', password: 'LocalTestStudent!123' },
+    });
+
+    console.log('API integration tests passed: authentication, AI gateway privacy/failure handling, course/group/session rules, resources/uploads, moderation/audit, notifications, and profile preferences.');
   } finally {
     if (child.exitCode === null) {
       const stopped = new Promise((resolve) => child.once('exit', resolve));
       child.kill();
       await stopped;
     }
+    await new Promise((resolve) => providerServer.close(resolve));
     fs.rmSync(testDirectory, { recursive: true, force: true });
   }
 }

@@ -15,6 +15,7 @@ RUN npm ci --omit=dev --workspace=@studylink/api --workspace=@studylink/shared -
 COPY apps/api/backend ./apps/api/backend
 COPY apps/api/scripts ./apps/api/scripts
 COPY packages/shared ./packages/shared
+COPY supabase/migrations ./supabase/migrations
 
 RUN chown -R node:node /app
 
@@ -25,4 +26,4 @@ EXPOSE ${PORT}
 HEALTHCHECK --interval=30s --timeout=3s --start-period=10s --retries=3 \
   CMD node -e "fetch('http://127.0.0.1:' + (process.env.PORT || 4000) + '/api/health').then((response) => process.exit(response.ok ? 0 : 1)).catch(() => process.exit(1))"
 
-CMD ["npm", "run", "server", "--workspace=@studylink/api"]
+CMD ["sh", "-c", "npm run migrate:pg --workspace=@studylink/api && npm run server --workspace=@studylink/api"]

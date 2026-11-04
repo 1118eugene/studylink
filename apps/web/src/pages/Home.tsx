@@ -27,10 +27,11 @@ export default function Home() {
       <section className="home-cta container">
         <div className="home-cta-copy">
           <p className="eyebrow">Start your academic ecosystem</p>
-          <h2>Compact dashboard, direct access, and AI support for every course.</h2>
+          <h2>Organize your courses, connect with peers, and keep learning resources together.</h2>
         </div>
         <div className="home-cta-row">
-          <Link to="/signup" className="button button-primary">Create account</Link>
+          <Link to="/signup" className="button button-primary">Create free account</Link>
+          <Link to="/install" className="button button-secondary">Download app</Link>
           <Link to="/login" className="button button-secondary">Sign in</Link>
         </div>
       </section>

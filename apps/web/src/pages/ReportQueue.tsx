@@ -12,7 +12,7 @@ type ContentReport = {
   content_title: string | null;
   reason: string;
   details: string;
-  status: 'pending' | 'dismissed' | 'removed';
+  status: 'pending' | 'dismissed' | 'removed' | 'escalated';
   decision: string | null;
   reporter_name: string;
   reporter_email: string;
@@ -45,8 +45,11 @@ export default function ReportQueue() {
 
   useEffect(() => { void loadReports(); }, [loadReports]);
 
-  const reviewReport = async (report: ContentReport, action: 'dismiss' | 'remove') => {
+  const reviewReport = async (report: ContentReport, action: 'dismiss' | 'remove' | 'escalate') => {
     if (action === 'remove' && !window.confirm(`Remove "${report.content_title || 'this item'}" and close this report?`)) {
+      return;
+    }
+    if (action === 'escalate' && !window.confirm(`Escalate report #${report.id} for further review?`)) {
       return;
     }
     setBusyReportId(report.id);
@@ -130,6 +133,14 @@ export default function ReportQueue() {
                       onClick={() => void reviewReport(report, 'dismiss')}
                     >
                       Dismiss report
+                    </button>
+                    <button
+                      type="button"
+                      className="button button-secondary"
+                      disabled={busyReportId === report.id}
+                      onClick={() => void reviewReport(report, 'escalate')}
+                    >
+                      Escalate
                     </button>
                     <button
                       type="button"

@@ -12,12 +12,13 @@
     "packages/*"
   ],
   "scripts": {
-    "dev": "node apps/api/scripts/dev.js",
-    "dev:all": "node apps/api/scripts/dev.js",
+    "dev": "node --env-file-if-exists=.env.local apps/api/scripts/dev.js",
+    "dev:all": "node --env-file-if-exists=.env.local apps/api/scripts/dev.js",
+    "start": "node --env-file-if-exists=.env.local apps/api/backend/server.js",
     "dev:web": "npm run dev --workspace @studylink/web",
     "dev:mobile": "npm run start --workspace @studylink/mobile",
     "dev:mobile:web": "npm run web --workspace @studylink/mobile",
-    "dev:api": "npm run server --workspace @studylink/api",
+    "dev:api": "node --env-file-if-exists=.env.local apps/api/backend/server.js",
     "build": "npm run build:web",
     "build:web": "npm run build --workspace @studylink/web",
     "build:mobile": "npm run build:web --workspace @studylink/mobile",
@@ -25,11 +26,14 @@
     "smoke": "npm run smoke --workspace @studylink/api",
     "snapshot:content": "node scripts/content-snapshot.mjs",
     "test:api": "npm run test:api --workspace @studylink/api",
+    "test:e2e": "playwright test",
     "test": "npm run test:api && npm run build:web && npm run typecheck",
-    "migrate": "npm run migrate --workspace @studylink/api",
+    "migrate": "node --env-file-if-exists=.env.local apps/api/scripts/migrate-pg.js",
+    "seed": "node apps/api/scripts/seed.js",
     "preview:web": "npm run preview --workspace @studylink/web"
   },
   "devDependencies": {
+    "@playwright/test": "^1.64.0",
     "concurrently": "^9.0.1",
     "playwright": "^1.64.0"
   }

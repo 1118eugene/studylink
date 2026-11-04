@@ -60,9 +60,11 @@ function Login({ onAuthSuccess }: LoginProps) {
 
           <form onSubmit={handleSubmit} className="auth-form">
             <div className="form-group">
-              <label>Email</label>
+              <label htmlFor="login-email">Email</label>
               <input
+                id="login-email"
                 type="email"
+                autoComplete="username"
                 placeholder="Enter your email"
                 value={email}
                 onChange={(e) => {
@@ -77,9 +79,11 @@ function Login({ onAuthSuccess }: LoginProps) {
             </div>
 
             <div className="form-group">
-              <label>Password</label>
+              <label htmlFor="login-password">Password</label>
               <input
+                id="login-password"
                 type="password"
+                autoComplete="current-password"
                 placeholder="Enter your password"
                 value={password}
                 onChange={(e) => {
@@ -94,7 +98,7 @@ function Login({ onAuthSuccess }: LoginProps) {
               <p className="form-help">Use the password you created when you signed up.</p>
             </div>
 
-            {error ? <p className="auth-error">{error}</p> : null}
+            {error ? <p className="auth-error" role="alert">{error}</p> : null}
 
             <button type="submit" className="button button-primary auth-button">Sign in</button>
           </form>

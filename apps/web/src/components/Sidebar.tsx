@@ -1,6 +1,6 @@
 import { Link, NavLink, useNavigate } from 'react-router-dom';
 import { useState } from 'react';
-import logo from '../assets/images/studylinklogo.png';
+import logo from '../assets/images/studylinklogo.webp';
 import NotificationBell from './NotificationBell';
 import { clearStoredAuth, getStoredUser } from '../lib/session';
 import ThemeToggle from './ThemeToggle';
@@ -103,6 +103,15 @@ function Sidebar({ onNavigate, collapsed: controlledCollapsed, onCollapseChange 
                 >
                   <span className="sidebar-link-icon" aria-hidden="true">{'\u{1F465}'}</span>
                   <span className="nav-label">User Administration</span>
+                </NavLink>
+                <NavLink
+                  to="/admin/audit"
+                  className={({ isActive }) => (isActive ? 'sidebar-link active' : 'sidebar-link')}
+                  title={collapsed ? 'Audit Log' : undefined}
+                  onClick={onNavigate}
+                >
+                  <span className="sidebar-link-icon" aria-hidden="true">{'\u{1F4DC}'}</span>
+                  <span className="nav-label">Audit Log</span>
                 </NavLink>
               </>
             ) : null}

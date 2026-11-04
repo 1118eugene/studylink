@@ -93,6 +93,8 @@ function LearningHub() {
   const [newResourceTitle, setNewResourceTitle] = useState('');
   const [newResourceUrl, setNewResourceUrl] = useState('');
   const [newResourceSourceNote, setNewResourceSourceNote] = useState('');
+  const [newResourceCourseCode, setNewResourceCourseCode] = useState('');
+  const [newResourceType, setNewResourceType] = useState('note');
   const [newResourceFile, setNewResourceFile] = useState<File | null>(null);
   const [resourceUploading, setResourceUploading] = useState(false);
   const [resourceUploadStatus, setResourceUploadStatus] = useState<string>('');
@@ -280,67 +282,60 @@ function LearningHub() {
   };
 
   const handleAddLibraryResource = async () => {
-    if (!newResourceTitle) {
-      setResourceUploadStatus('A title is required.');
-      return;
-    }
-
-    let url = newResourceUrl;
-    if (!url && newResourceFile) {
-      setResourceUploading(true);
-      setResourceUploadStatus('Uploading file...');
-      try {
-        const dataUrl = await new Promise<string>((resolve, reject) => {
-          const reader = new FileReader();
-          reader.onload = () => resolve(String(reader.result));
-          reader.onerror = reject;
-          reader.readAsDataURL(newResourceFile as Blob);
-        });
-        url = dataUrl.split(',')[1];
-        const resp = await apiFetch('/api/uploads', {
-          method: 'POST',
-          body: JSON.stringify({ filename: newResourceFile.name, data: url }),
-        });
-        if (!resp.ok) {
-          const errorJson = await resp.json().catch(() => null);
-          throw new Error(errorJson?.message || 'Upload failed');
-        }
-        const json = await resp.json();
-        url = json.url;
-        setResourceUploadStatus('File uploaded successfully.');
-      } catch (error) {
-        setResourceUploadStatus('Upload failed. Please try again.');
-        setResourceUploading(false);
-        return;
-      } finally {
-        setResourceUploading(false);
-      }
-    }
-
-    if (!url) {
-      setResourceUploadStatus('Provide a URL or upload a file.');
+    if (!newResourceTitle.trim() || !newResourceCourseCode || !newResourceSourceNote.trim()) {
+      setResourceUploadStatus('Enter a title, course, and source note before adding the resource.');
       return;
     }
 
     try {
-      const resp = await apiFetch('/api/resources', {
-        method: 'POST',
-        body: JSON.stringify({
-          title: newResourceTitle,
-          resourceType: newResourceUrl?.toLowerCase().includes('pdf') || newResourceFile?.name.toLowerCase().endsWith('.pdf') ? 'PDF' : 'Resource',
-          url,
-          description: '',
-          usageNotes: 'Uploaded by user.',
-          audience: 'All students',
-          sourceNote: newResourceSourceNote,
-        }),
-      });
-      if (!resp.ok) {
-        const errorJson = await resp.json().catch(() => null);
-        throw new Error(errorJson?.message || 'Unable to save resource.');
+      let savedResource: any;
+      if (newResourceFile) {
+        setResourceUploading(true);
+        setResourceUploadStatus('Uploading file...');
+        const dataUrl = await new Promise<string>((resolve, reject) => {
+          const reader = new FileReader();
+          reader.onload = () => resolve(String(reader.result));
+          reader.onerror = () => reject(new Error('The selected file could not be read.'));
+          reader.readAsDataURL(newResourceFile);
+        });
+        const resp = await apiFetch('/api/uploads', {
+          method: 'POST',
+          body: JSON.stringify({
+            filename: newResourceFile.name,
+            data: dataUrl.split(',')[1],
+            title: newResourceTitle.trim(),
+            resourceType: newResourceType,
+            courseCode: newResourceCourseCode,
+            sourceNote: newResourceSourceNote.trim(),
+          }),
+        });
+        if (!resp.ok) {
+          const errorJson = await resp.json().catch(() => null);
+          throw new Error(errorJson?.message || 'The upload was rejected. Check the file type and 5 MB size limit.');
+        }
+        const uploaded = await resp.json();
+        savedResource = uploaded.resource;
+      } else if (newResourceUrl.trim()) {
+        const resp = await apiFetch('/api/resources', {
+          method: 'POST',
+          body: JSON.stringify({
+            title: newResourceTitle.trim(),
+            resourceType: newResourceType,
+            url: newResourceUrl.trim(),
+            courseCode: newResourceCourseCode,
+            sourceNote: newResourceSourceNote.trim(),
+          }),
+        });
+        if (!resp.ok) {
+          const errorJson = await resp.json().catch(() => null);
+          throw new Error(errorJson?.message || 'The resource could not be saved.');
+        }
+        savedResource = (await resp.json()).resource;
+      } else {
+        setResourceUploadStatus('Provide a URL or choose a file to continue.');
+        return;
       }
-      const created = await resp.json();
-      const savedResource = created.resource;
+
       if (savedResource) {
         const newResourceItem = {
           id: savedResource.id,
@@ -367,10 +362,14 @@ function LearningHub() {
       setNewResourceTitle('');
       setNewResourceUrl('');
       setNewResourceSourceNote('');
+      setNewResourceCourseCode('');
+      setNewResourceType('note');
       setNewResourceFile(null);
       setResourceUploadStatus('Resource added successfully.');
     } catch (error) {
-      setResourceUploadStatus('Failed to save resource.');
+      setResourceUploadStatus(error instanceof Error ? error.message : 'The resource could not be saved. Check the details and try again.');
+    } finally {
+      setResourceUploading(false);
     }
   };
 
@@ -429,13 +428,16 @@ function LearningHub() {
             <p>Choose the learning area you want without leaving the same workspace.</p>
           </div>
           <div className="toolbar-actions">
-            <select value={selectedView} onChange={(event) => updateView(event.target.value)} className="filter-select" aria-label="Choose learning hub view">
-              <option value="library">My Library</option>
-              <option value="resources">All Resources</option>
-              <option value="notes">Notes and PDFs</option>
-              <option value="podcasts">Podcasts</option>
-              <option value="practice">Practice and Past Papers</option>
-            </select>
+            <label className="form-group">
+              Learning Hub view
+              <select value={selectedView} onChange={(event) => updateView(event.target.value)} className="filter-select">
+                <option value="library">My Library</option>
+                <option value="resources">All Resources</option>
+                <option value="notes">Notes and PDFs</option>
+                <option value="podcasts">Podcasts</option>
+                <option value="practice">Practice and Past Papers</option>
+              </select>
+            </label>
             <Link to="/courses" className="button button-primary">Open courses</Link>
           </div>
         </section>
@@ -443,28 +445,45 @@ function LearningHub() {
         <section className="resource-upload-panel">
           <h3>Add or upload a resource</h3>
           <div className="resource-upload-fields">
+            <label htmlFor="learning-resource-title">Title</label>
             <input
-              placeholder="Title"
+              id="learning-resource-title"
               value={newResourceTitle}
               onChange={(event) => setNewResourceTitle(event.target.value)}
-              aria-label="Resource title"
             />
+            <label htmlFor="learning-resource-course">Course</label>
+            <select id="learning-resource-course" value={newResourceCourseCode} onChange={(event) => setNewResourceCourseCode(event.target.value)}>
+              <option value="">Choose a course</option>
+              {catalogCourses.map((course) => <option key={course.code} value={course.code}>{course.code} · {course.title}</option>)}
+            </select>
+            <label htmlFor="learning-resource-type">Resource type</label>
+            <select id="learning-resource-type" value={newResourceType} onChange={(event) => setNewResourceType(event.target.value)}>
+              <option value="note">Note</option>
+              <option value="pdf">PDF</option>
+              <option value="podcast">Podcast</option>
+              <option value="mcq">MCQ set</option>
+              <option value="past paper">Past paper</option>
+            </select>
+            <label htmlFor="learning-resource-url">Resource URL</label>
             <input
-              placeholder="URL (optional if uploading)"
+              id="learning-resource-url"
+              type="url"
+              placeholder="https://..."
               value={newResourceUrl}
               onChange={(event) => setNewResourceUrl(event.target.value)}
-              aria-label="Resource URL"
             />
+            <label htmlFor="learning-resource-source">Source / attribution note</label>
             <input
-              placeholder="Source / attribution note (optional)"
+              id="learning-resource-source"
               value={newResourceSourceNote}
               onChange={(event) => setNewResourceSourceNote(event.target.value)}
-              aria-label="Resource source or attribution note"
             />
+            <label htmlFor="learning-resource-file">Upload file (max 5 MB; PDF, text, Word, PowerPoint, or image)</label>
             <input
+              id="learning-resource-file"
               type="file"
+              accept=".pdf,.txt,.md,.doc,.docx,.ppt,.pptx,.png,.jpg,.jpeg,.webp"
               onChange={(event) => setNewResourceFile(event.target.files && event.target.files[0] ? event.target.files[0] : null)}
-              aria-label="Choose a resource file"
             />
           </div>
           <div className="resource-upload-actions">
@@ -481,24 +500,32 @@ function LearningHub() {
         </section>
 
         <section className="workspace-toolbar library-toolbar">
-          <input
-            type="text"
-            value={searchTerm}
-            onChange={(event) => setSearchTerm(event.target.value)}
-            placeholder="Search resources by title, course, school, or type"
-            className="search-input"
-            aria-label="Search resources by title, course, school, or type"
-          />
-          <select value={selectedSchool} onChange={(event) => setSelectedSchool(event.target.value)} className="filter-select" aria-label="Filter resources by school">
-            {schoolOptions.map((school) => (
-              <option key={school} value={school}>{school}</option>
-            ))}
-          </select>
-          <select value={selectedType} onChange={(event) => setSelectedType(event.target.value)} className="filter-select" aria-label="Filter resources by type">
-            {typeOptions.map((type) => (
-              <option key={type} value={type}>{type}</option>
-            ))}
-          </select>
+          <label className="form-group">
+            Search resources
+            <input
+              type="text"
+              value={searchTerm}
+              onChange={(event) => setSearchTerm(event.target.value)}
+              placeholder="Search resources by title, course, school, or type"
+              className="search-input"
+            />
+          </label>
+          <label className="form-group">
+            School
+            <select value={selectedSchool} onChange={(event) => setSelectedSchool(event.target.value)} className="filter-select">
+              {schoolOptions.map((school) => (
+                <option key={school} value={school}>{school}</option>
+              ))}
+            </select>
+          </label>
+          <label className="form-group">
+            Resource type
+            <select value={selectedType} onChange={(event) => setSelectedType(event.target.value)} className="filter-select">
+              {typeOptions.map((type) => (
+                <option key={type} value={type}>{type}</option>
+              ))}
+            </select>
+          </label>
         </section>
 
         {loading ? (

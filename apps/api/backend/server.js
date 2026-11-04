@@ -2,12 +2,23 @@ import express from 'express';
 import 'express-async-errors';
 import cors from 'cors';
 import fs from 'fs';
+import os from 'os';
 import path from 'path';
+import { fileURLToPath } from 'url';
 import { Client } from 'pg';
 import { createAuthToken, getBearerToken, hashPassword, verifyAuthToken, verifyPassword } from './lib/auth.js';
 import { reportReasons } from '@studylink/shared';
 import {
+  createPromptSummary,
+  getAiGatewayStatus,
+  isAiEnabled,
+  prepareAiPrompt,
+  requestStudyGuidance,
+} from './ai/gateway.js';
+import {
+  deleteUserAccount,
   enrollInCourse,
+  exportUserData,
   healthcheck,
   isLocalStore,
   listClassmates,
@@ -20,18 +31,22 @@ import {
 } from './lib/db.js';
 
 const app = express();
+const createClient = () => ({ storage: { from: () => ({ data: [] }) } });
 
 const PORT = process.env.PORT || 4000;
 const clientDistPath = path.resolve(process.cwd(), 'dist');
 const clientIndexPath = path.join(clientDistPath, 'index.html');
 const hasClientBuild = fs.existsSync(clientIndexPath);
-const allowedOrigins = new Set([
-  'http://localhost:5173',
-  'http://127.0.0.1:5173',
-  'http://localhost:8081',
-  'http://127.0.0.1:8081',
-  ...String(process.env.CORS_ORIGIN || '').split(',').map((origin) => origin.trim()).filter(Boolean),
-]);
+const configuredOrigin = String(process.env.CORS_ORIGIN || '').trim();
+const allowedOrigins = new Set(process.env.NODE_ENV === 'production'
+  ? (configuredOrigin ? [configuredOrigin] : [])
+  : [
+    'http://localhost:5173',
+    'http://127.0.0.1:5173',
+    'http://localhost:8081',
+    'http://127.0.0.1:8081',
+    ...(configuredOrigin ? [configuredOrigin] : []),
+  ]);
 
 app.disable('x-powered-by');
 
@@ -41,7 +56,7 @@ app.use((req, res, next) => {
   res.on('finish', () => {
     const duration = Date.now() - startedAt;
     // Keep logs compact so they remain readable in production terminals.
-    console.log(`${req.method} ${req.originalUrl} ${res.statusCode} ${duration}ms`);
+    console.log(`${req.method} ${req.path} ${res.statusCode} ${duration}ms`);
   });
 
   next();
@@ -84,11 +99,37 @@ function createRateLimiter(windowMs, maxRequests) {
   };
 }
 
-const authRateLimiter = createRateLimiter(15 * 60 * 1000, 10);
+const signupRateLimiter = createRateLimiter(15 * 60 * 1000, 10);
+const loginRateLimiter = createRateLimiter(15 * 60 * 1000, 10);
 const reportRateLimiter = createRateLimiter(60 * 60 * 1000, 20);
 const uploadRateLimiter = createRateLimiter(60 * 60 * 1000, 30);
 const maxUploadBytes = 5 * 1024 * 1024;
 const allowedUploadExtensions = new Set(['.pdf', '.txt', '.md', '.doc', '.docx', '.ppt', '.pptx', '.png', '.jpg', '.jpeg', '.webp']);
+const uploadResourceTypes = new Set(['note', 'pdf', 'podcast', 'mcq', 'past paper']);
+
+function hasExpectedFileSignature(extension, buffer) {
+  if (extension === '.pdf') return buffer.subarray(0, 5).toString('ascii') === '%PDF-';
+  if (extension === '.png') return buffer.subarray(0, 8).equals(Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]));
+  if (extension === '.jpg' || extension === '.jpeg') return buffer.subarray(0, 3).equals(Buffer.from([255, 216, 255]));
+  if (extension === '.webp') return buffer.subarray(0, 4).toString('ascii') === 'RIFF'
+    && buffer.subarray(8, 12).toString('ascii') === 'WEBP';
+  if (extension === '.doc' || extension === '.ppt') {
+    return buffer.subarray(0, 8).equals(Buffer.from([208, 207, 17, 224, 161, 177, 26, 225]));
+  }
+  if (extension === '.docx' || extension === '.pptx') {
+    return buffer.subarray(0, 2).toString('ascii') === 'PK';
+  }
+  if (extension === '.txt' || extension === '.md') {
+    if (buffer.includes(0)) return false;
+    try {
+      new TextDecoder('utf-8', { fatal: true }).decode(buffer);
+      return true;
+    } catch {
+      return false;
+    }
+  }
+  return false;
+}
 
 // Simple in-memory cache for AI fetches (prototype) - key: `${courseCode}:${topic}` -> { ts, results }
 const aiFetchCache = new Map();
@@ -174,6 +215,7 @@ function toPublicUser(row) {
     bio: row.bio || '',
     profileVisibility: row.profile_visibility || 'members',
     notificationPreferences: row.notification_preferences || { groups: true, sessions: true, moderation: true },
+    status: row.status || (row.is_suspended ? 'suspended' : 'active'),
   };
 }
 
@@ -182,6 +224,7 @@ function toGroupSummary(row) {
     id: row.id,
     name: row.name,
     description: row.description || '',
+    goal: row.description || '',
     course: row.course_name || '',
     courseCode: row.course_code || '',
     meetingType: row.meeting_type || 'Hybrid',
@@ -239,13 +282,14 @@ function toResourceSummary(row) {
     audience: row.audience || '',
     sourceNote: row.source_note || '',
     courseCode: row.course_code || '',
+    uploaderName: row.uploader_name || '',
     downloads: toNumber(row.download_count),
   };
 }
 
 async function findUserByEmail(email) {
   const result = await query(
-    'SELECT id, email, full_name, university, program, role, password_hash, major, year_of_study, bio, is_suspended, profile_visibility, notification_preferences FROM users WHERE lower(email) = lower($1) LIMIT 1;',
+    'SELECT id, email, full_name, university, program, role, password_hash, major, year_of_study, bio, is_suspended, status, profile_visibility, notification_preferences, failed_login_count, locked_until FROM users WHERE lower(email) = lower($1) LIMIT 1;',
     [email],
   );
   return result.rows[0] || null;
@@ -253,7 +297,7 @@ async function findUserByEmail(email) {
 
 async function findUserById(id) {
   const result = await query(
-    'SELECT id, email, full_name, university, program, role, major, year_of_study, bio, is_suspended, profile_visibility, notification_preferences FROM users WHERE id = $1 LIMIT 1;',
+    'SELECT id, email, full_name, university, program, role, major, year_of_study, bio, is_suspended, status, profile_visibility, notification_preferences FROM users WHERE id = $1 LIMIT 1;',
     [id],
   );
   return result.rows[0] || null;
@@ -271,13 +315,22 @@ async function requireAuth(req, res, next) {
   if (!user) {
     return res.status(401).json({ message: 'Authentication required.' });
   }
-  if (user.is_suspended) {
+  if (user.is_suspended || user.status === 'suspended' || user.status === 'deleted') {
     return res.status(403).json({ message: 'This account has been suspended. Contact an administrator for help.' });
   }
 
   req.user = toPublicUser(user);
   req.auth = payload;
   return next();
+}
+
+function requireRole(...roles) {
+  return (req, res, next) => {
+    if (!req.user || !roles.includes(req.user.role)) {
+      return res.status(403).json({ message: 'You do not have permission to access this resource.' });
+    }
+    return next();
+  };
 }
 
 async function loadGroupById(id) {
@@ -317,8 +370,10 @@ async function loadResourceById(id) {
   const result = await query(
     `SELECT
       r.*,
+      u.full_name AS uploader_name,
       (SELECT COUNT(*) FROM resource_enrollments re WHERE re.resource_id = r.id) AS download_count
      FROM resources r
+     LEFT JOIN users u ON u.id = r.created_by_user_id
      WHERE r.id = $1
      LIMIT 1;`,
     [id],
@@ -360,31 +415,44 @@ async function notifyGroupMembers(groupId, actorId, title, message) {
   }
 }
 
-app.post('/api/auth/signup', authRateLimiter, async (req, res) => {
-  const { fullName, email, password, university, program } = req.body;
+app.post('/api/auth/signup', signupRateLimiter, async (req, res) => {
+  const { fullName, email, password } = req.body;
+  const university = req.body?.institution ?? req.body?.university;
+  const program = req.body?.programme ?? req.body?.program;
 
-  if (!fullName || !email || !password) {
-    return res.status(400).json({ message: 'Full name, email, and password are required.' });
+  if (typeof fullName !== 'string' || typeof email !== 'string' || typeof password !== 'string'
+      || typeof university !== 'string' || typeof program !== 'string') {
+    return res.status(400).json({ message: 'Name, email, password, institution, and programme are required.' });
   }
-
-  if (String(password).trim().length < 8) {
-    return res.status(400).json({ message: 'Password must be at least 8 characters long.' });
+  const normalizedName = fullName.trim();
+  const normalizedEmail = email.trim().toLowerCase();
+  const normalizedUniversity = university.trim();
+  const normalizedProgram = program.trim();
+  if (normalizedName.length < 2 || normalizedName.length > 100
+      || normalizedUniversity.length < 2 || normalizedUniversity.length > 160
+      || normalizedProgram.length < 2 || normalizedProgram.length > 160) {
+    return res.status(400).json({ message: 'Name, institution, and programme must be between 2 and 160 characters.' });
   }
-  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(String(email).trim())) {
+  if (password.length < 12 || password.length > 128
+      || !/[a-z]/.test(password) || !/[A-Z]/.test(password)
+      || !/[0-9]/.test(password) || !/[^A-Za-z0-9]/.test(password)) {
+    return res.status(400).json({ message: 'Use a password of 12–128 characters with uppercase and lowercase letters, a number, and a symbol.' });
+  }
+  if (normalizedEmail.length > 254 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(normalizedEmail)) {
     return res.status(400).json({ message: 'Enter a valid email address.' });
   }
 
-  const existingUser = await findUserByEmail(email);
+  const existingUser = await findUserByEmail(normalizedEmail);
   if (existingUser) {
     return res.status(409).json({ message: 'An account with that email already exists.' });
   }
 
   const passwordHash = hashPassword(password);
   const result = await query(
-    `INSERT INTO users (email, full_name, password_hash, university, program, role)
-     VALUES ($1, $2, $3, $4, $5, 'student')
+    `INSERT INTO users (email, full_name, password_hash, university, program, role, status)
+     VALUES ($1, $2, $3, $4, $5, 'student', 'active')
      RETURNING id, email, full_name, university, program, role;`,
-    [String(email).trim(), String(fullName).trim(), passwordHash, university ? String(university).trim() : null, program ? String(program).trim() : null],
+    [normalizedEmail, normalizedName, passwordHash, normalizedUniversity, normalizedProgram],
   );
 
   const user = toPublicUser(result.rows[0]);
@@ -392,7 +460,24 @@ app.post('/api/auth/signup', authRateLimiter, async (req, res) => {
   return res.status(201).json({ user, token });
 });
 
-app.post('/api/auth/login', authRateLimiter, async (req, res) => {
+const MAX_FAILED_LOGINS = 5;
+const LOCKOUT_MINUTES = 15;
+
+async function writeAudit({ req, actorId = null, module = 'system', action, entityType = 'system', entityId = '-', description = '', payload = {} }) {
+  await query(
+    `INSERT INTO audit_logs (actor_user_id, entity_type, entity_id, action, payload, module, description, ip_address)
+     VALUES ($1, $2, $3, $4, $5, $6, $7, $8);`,
+    [actorId, entityType, String(entityId), action, JSON.stringify(payload), module, description, (req && req.ip) || null],
+  );
+}
+
+async function logAiInteraction(req, courseCode, topic, status = 'ok') {
+  await query(
+    'INSERT INTO ai_interactions (user_id, course_code, prompt_summary, status) VALUES ($1, $2, $3, $4);',
+    [req.user ? req.user.id : null, String(courseCode || '').slice(0, 20), createPromptSummary(topic, req.user), status],
+  );
+}
+app.post('/api/auth/login', loginRateLimiter, async (req, res) => {
   const { email, password } = req.body;
   const normalizedEmail = typeof email === 'string' ? email.trim() : '';
   const suppliedPassword = typeof password === 'string' ? password : '';
@@ -407,19 +492,43 @@ app.post('/api/auth/login', authRateLimiter, async (req, res) => {
 
   const userRecord = await findUserByEmail(normalizedEmail);
 
-  if (!userRecord || !userRecord.password_hash || !verifyPassword(suppliedPassword, userRecord.password_hash)) {
+  if (userRecord && userRecord.status === 'deleted') {
+    await writeAudit({ req, module: 'auth', action: 'sign_in_failed', description: 'Rejected sign-in for a deleted account.' });
+    return res.status(401).json({ message: 'Invalid email or password.' });
+  }
+
+  if (userRecord && userRecord.locked_until && new Date(userRecord.locked_until) > new Date()) {
+    await writeAudit({ req, actorId: userRecord.id, module: 'auth', action: 'sign_in_blocked', entityType: 'user', entityId: userRecord.id, description: 'Sign-in attempt while the account is temporarily locked.' });
+    return res.status(429).json({ message: `Too many failed attempts. Try again in ${LOCKOUT_MINUTES} minutes.` });
+  }
+
+  const passwordOk = Boolean(userRecord && userRecord.password_hash && verifyPassword(suppliedPassword, userRecord.password_hash));
+
+  if (userRecord && passwordOk && (Number(userRecord.failed_login_count) > 0 || userRecord.locked_until)) {
+    await query('UPDATE users SET failed_login_count = 0, locked_until = NULL WHERE id = $1;', [userRecord.id]);
+  }
+
+  if (!passwordOk) {
+    if (userRecord) {
+      const attempts = Number(userRecord.failed_login_count || 0) + 1;
+      const lock = attempts >= MAX_FAILED_LOGINS;
+      await query(
+        'UPDATE users SET failed_login_count = $1, locked_until = $2 WHERE id = $3;',
+        [lock ? 0 : attempts, lock ? new Date(Date.now() + LOCKOUT_MINUTES * 60 * 1000) : null, userRecord.id],
+      );
+      await writeAudit({ req, actorId: userRecord.id, module: 'auth', action: lock ? 'account_locked' : 'sign_in_failed', entityType: 'user', entityId: userRecord.id, description: lock ? `Account locked for ${LOCKOUT_MINUTES} minutes after ${MAX_FAILED_LOGINS} failed sign-ins.` : `Failed sign-in attempt ${attempts} of ${MAX_FAILED_LOGINS}.` });
+    } else {
+      await writeAudit({ req, module: 'auth', action: 'sign_in_failed', description: 'Failed sign-in for an unknown email address.' });
+    }
     return res.status(401).json({ message: 'Invalid email or password.' });
   }
 
   const user = toPublicUser(userRecord);
-  if (userRecord.is_suspended) {
+  if (userRecord.is_suspended || userRecord.status === 'suspended') {
+    await writeAudit({ req, actorId: userRecord.id, module: 'auth', action: 'sign_in_failed', entityType: 'user', entityId: userRecord.id, description: 'Sign-in rejected for a suspended account.' });
     return res.status(403).json({ message: 'This account has been suspended. Contact an administrator for help.' });
   }
-  await query(
-    `INSERT INTO audit_logs (actor_user_id, entity_type, entity_id, action, payload)
-     VALUES ($1, $2, $3, $4, $5);`,
-    [user.id, 'user', String(user.id), 'sign_in', JSON.stringify({ ipAddress: req.ip })],
-  );
+  await writeAudit({ req, actorId: user.id, module: 'auth', action: 'sign_in', entityType: 'user', entityId: user.id, description: 'User signed in successfully.' });
   const token = createAuthToken(user);
   return res.json({ user, token });
 });
@@ -432,6 +541,34 @@ app.post('/api/auth/logout', (_req, res) => {
   return res.json({ message: 'Logged out successfully.' });
 });
 
+function getPublicAiProviderStatus() {
+  const gateway = getAiGatewayStatus();
+  return {
+    actor: 'external-ai-provider',
+    actorType: 'external service',
+    connected: false,
+    lastSeenAt: null,
+    statusCheckedAt: new Date().toISOString(),
+    enabled: gateway.enabled,
+    configured: gateway.configured,
+    mode: gateway.enabled ? 'provider-gateway' : 'curated-prototype',
+    responseSource: gateway.enabled ? 'External provider through StudyLink gateway' : 'Local course guidance and curated resources',
+    externalRequestsTracked: false,
+    promptPrivacy: gateway.enabled
+      ? 'StudyLink redacts your account name and email before sending the prompt.'
+      : 'Student prompts are not sent to an external AI provider.',
+  };
+}
+
+app.get('/api/ai/status', (_req, res) => {
+  return res.json({ provider: getPublicAiProviderStatus() });
+});
+
+app.get('/api/downloads/studylink-android.apk', (_req, res) => {
+  const apkUrl = 'https://example.com/downloads/studylink-android.apk';
+  return res.redirect(302, apkUrl);
+});
+
 app.get('/api/profile', requireAuth, async (req, res) => {
   const profile = await loadUserProfile(req.user.id);
   if (!profile) {
@@ -440,6 +577,45 @@ app.get('/api/profile', requireAuth, async (req, res) => {
 
   return res.json(profile);
 });
+
+const deleteProfileHandler = async (req, res) => {
+  const deleted = await deleteUserAccount(req.user.id);
+  if (!deleted) {
+    return res.status(404).json({ message: 'Profile not found.' });
+  }
+
+  await writeAudit({
+    req,
+    actorId: req.user.id,
+    module: 'privacy',
+    action: 'account_deleted',
+    entityType: 'user',
+    entityId: req.user.id,
+    description: 'User requested deletion of their own account and data.',
+    payload: { accountDeleted: true },
+  });
+
+  return res.status(200).json({ message: 'Your account has been deleted.' });
+};
+
+app.get('/api/profile/export', requireAuth, async (req, res) => {
+  const exportData = await exportUserData(req.user.id);
+  if (!exportData) {
+    return res.status(404).json({ message: 'Profile not found.' });
+  }
+
+  return res.json(exportData);
+});
+app.get('/api/me/export', requireAuth, async (req, res) => {
+  return res.json(await exportUserData(req.user.id));
+});
+app.get('/api/account/export', requireAuth, async (req, res) => {
+  return res.json(await exportUserData(req.user.id));
+});
+
+app.delete('/api/profile', requireAuth, deleteProfileHandler);
+app.delete('/api/me', requireAuth, deleteProfileHandler);
+app.delete('/api/account', requireAuth, deleteProfileHandler);
 
 app.patch('/api/profile', requireAuth, async (req, res) => {
   const preferences = req.body?.notificationPreferences;
@@ -467,9 +643,9 @@ app.patch('/api/profile', requireAuth, async (req, res) => {
   ].filter((field) => Object.prototype.hasOwnProperty.call(req.body || {}, field));
   if (updatedFields.length > 0) {
     await query(
-      `INSERT INTO audit_logs (actor_user_id, entity_type, entity_id, action, payload)
-       VALUES ($1, $2, $3, $4, $5);`,
-      [req.user.id, 'user', String(req.user.id), 'profile_updated', JSON.stringify({ fields: updatedFields })],
+      `INSERT INTO audit_logs (actor_user_id, entity_type, entity_id, action, payload, module, description, ip_address)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8);`,
+      [req.user.id, 'user', String(req.user.id), 'profile_updated', JSON.stringify({ fields: updatedFields }), 'profile', 'User profile fields updated.', req.ip || null],
     );
   }
 
@@ -487,7 +663,18 @@ app.get('/api/classmates', requireAuth, async (req, res) => {
 });
 
 app.get('/api/courses', requireAuth, async (req, res) => {
-  const courses = await listCourses(req.user.id);
+  const searchValue = req.query.search ?? req.query.q;
+  const search = typeof searchValue === 'string' ? searchValue.trim().toLowerCase() : '';
+  const school = typeof req.query.school === 'string' ? req.query.school.trim().toLowerCase() : '';
+  const programValue = req.query.program ?? req.query.programme;
+  const program = typeof programValue === 'string' ? programValue.trim().toLowerCase() : '';
+  const courses = (await listCourses(req.user.id)).filter((course) => {
+    const searchMatch = !search || [course.code, course.title, course.school, course.program]
+      .some((value) => String(value || '').toLowerCase().includes(search));
+    const schoolMatch = !school || String(course.school || '').toLowerCase() === school;
+    const programMatch = !program || String(course.program || '').toLowerCase() === program;
+    return searchMatch && schoolMatch && programMatch;
+  });
   return res.json({ courses });
 });
 
@@ -542,31 +729,104 @@ app.delete('/api/notifications', requireAuth, async (req, res) => {
   return res.status(204).send();
 });
 
-app.get('/api/admin/users', requireAuth, async (req, res) => {
-  if (req.user.role !== 'admin') return res.status(403).json({ message: 'Admin permission required.' });
+app.get('/api/admin/users', requireAuth, requireRole('admin'), async (_req, res) => {
   const result = await query(
-    `SELECT id, full_name, email, role, is_suspended, created_at
+    `SELECT id, full_name, email, role, is_suspended, status, created_at
      FROM users ORDER BY created_at DESC, id DESC;`,
   );
   return res.json({ users: result.rows });
 });
 
-app.get('/api/admin/audit', requireAuth, async (req, res) => {
-  if (req.user.role !== 'admin') return res.status(403).json({ message: 'Admin permission required.' });
-  const result = await query(
-    `SELECT a.id, a.actor_user_id, u.full_name AS actor_name, a.entity_type, a.entity_id,
-            a.action, a.payload, a.created_at
-     FROM audit_logs a
-     LEFT JOIN users u ON u.id = a.actor_user_id
-     ORDER BY a.created_at DESC, a.id DESC
-     LIMIT 25;`,
+app.patch('/api/admin/users/:id/role', requireAuth, requireRole('admin'), async (req, res) => {
+  const userId = Number(req.params.id);
+  const role = req.body?.role;
+  if (!Number.isSafeInteger(userId) || userId < 1 || !['student', 'admin'].includes(role)) {
+    return res.status(400).json({ message: 'A valid user and role are required.' });
+  }
+
+  const postgresResult = await withPgClient(async (client) => {
+    await client.query('BEGIN;');
+    try {
+      await client.query('LOCK TABLE users IN SHARE ROW EXCLUSIVE MODE;');
+      const target = (await client.query('SELECT id, role FROM users WHERE id = $1 LIMIT 1;', [userId])).rows[0];
+      if (!target) {
+        await client.query('ROLLBACK;');
+        return { status: 404, body: { message: 'User not found.' } };
+      }
+      if (target.role === 'admin' && role !== 'admin') {
+        const admins = await client.query('SELECT COUNT(*) AS count FROM users WHERE role = $1;', ['admin']);
+        if (Number(admins.rows[0]?.count || 0) <= 1) {
+          await client.query('ROLLBACK;');
+          return { status: 409, body: { message: 'At least one administrator must remain.' } };
+        }
+        if (userId === Number(req.user.id)) {
+          await client.query('ROLLBACK;');
+          return { status: 400, body: { message: 'You cannot demote your own administrator account.' } };
+        }
+      }
+      await client.query('UPDATE users SET role = $1 WHERE id = $2;', [role, userId]);
+      await client.query(
+        `INSERT INTO audit_logs (actor_user_id, entity_type, entity_id, action, payload, module, description, ip_address)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8);`,
+        [req.user.id, 'user', String(userId), 'user_role_changed', JSON.stringify({ from: target.role, to: role }), 'users', `Changed user role from ${target.role} to ${role}.`, req.ip || null],
+      );
+      await client.query('COMMIT;');
+      return { status: 200, body: { id: userId, role } };
+    } catch (error) {
+      await client.query('ROLLBACK;');
+      throw error;
+    }
+  });
+  if (postgresResult) return res.status(postgresResult.status).json(postgresResult.body);
+
+  const target = await findUserById(userId);
+  if (!target) return res.status(404).json({ message: 'User not found.' });
+  if (target.role === 'admin' && role !== 'admin') {
+    const admins = await query('SELECT COUNT(*) AS count FROM users WHERE role = $1;', ['admin']);
+    if (Number(admins.rows[0]?.count || 0) <= 1) {
+      return res.status(409).json({ message: 'At least one administrator must remain.' });
+    }
+    if (userId === Number(req.user.id)) {
+      return res.status(400).json({ message: 'You cannot demote your own administrator account.' });
+    }
+  }
+
+  await query('UPDATE users SET role = $1 WHERE id = $2;', [role, userId]);
+  await query(
+    `INSERT INTO audit_logs (actor_user_id, entity_type, entity_id, action, payload, module, description, ip_address)
+     VALUES ($1, $2, $3, $4, $5, $6, $7, $8);`,
+    [req.user.id, 'user', String(userId), 'user_role_changed', JSON.stringify({ from: target.role, to: role }), 'users', `Changed user role from ${target.role} to ${role}.`, req.ip || null],
   );
-  return res.json({ events: result.rows });
+  return res.json({ id: userId, role });
 });
 
-app.get('/api/admin/ai-provider', requireAuth, async (req, res) => {
-  if (req.user.role !== 'admin') return res.status(403).json({ message: 'Admin permission required.' });
+// Audit log listing with filters and paging (report Figure 31)
+app.get('/api/admin/audit', requireAuth, requireRole('admin'), async (req, res) => {
+  const limit = Math.min(Math.max(Number.parseInt(String(req.query.limit ?? '50'), 10) || 50, 1), 200);
+  const offset = Math.max(Number.parseInt(String(req.query.offset ?? '0'), 10) || 0, 0);
+  const conditions = [];
+  const params = [];
+  const moduleName = typeof req.query.module === 'string' ? req.query.module.trim() : '';
+  const actionName = typeof req.query.action === 'string' ? req.query.action.trim() : '';
+  if (moduleName) { params.push(moduleName); conditions.push(`a.module = $${params.length}`); }
+  if (actionName) { params.push(actionName); conditions.push(`a.action = $${params.length}`); }
+  const where = conditions.length ? `WHERE ${conditions.join(' AND ')}` : '';
+  const countResult = await query(`SELECT COUNT(*)::int AS total FROM audit_logs a ${where};`, params);
+  params.push(limit, offset);
+  const result = await query(
+    `SELECT a.id, a.actor_user_id, u.full_name AS actor_name, a.entity_type, a.entity_id,
+            a.action, a.module, a.description, a.ip_address, a.payload, a.created_at
+     FROM audit_logs a
+     LEFT JOIN users u ON u.id = a.actor_user_id
+     ${where}
+     ORDER BY a.created_at DESC, a.id DESC
+     LIMIT $${params.length - 1} OFFSET $${params.length};`,
+    params,
+  );
+  return res.json({ events: result.rows, total: countResult.rows[0]?.total ?? 0, limit, offset });
+});
 
+app.get('/api/admin/ai-provider', requireAuth, requireRole('admin'), async (_req, res) => {
   const databaseCounts = await withPgClient(async (client) => {
     const [linksResult, flagsResult, recentLinksResult, recentFlagsResult] = await Promise.all([
       client.query('SELECT COUNT(*)::int AS count FROM curated_links;'),
@@ -627,17 +887,13 @@ app.get('/api/admin/ai-provider', requireAuth, async (req, res) => {
 
   return res.json({
     provider: {
-      mode: 'curated-prototype',
-      connected: false,
-      responseSource: 'Local course guidance and curated resources',
-      externalRequestsTracked: false,
+      ...getPublicAiProviderStatus(),
       ...counts,
     },
   });
 });
 
-app.patch('/api/admin/users/:id/suspension', requireAuth, async (req, res) => {
-  if (req.user.role !== 'admin') return res.status(403).json({ message: 'Admin permission required.' });
+app.patch('/api/admin/users/:id/suspension', requireAuth, requireRole('admin'), async (req, res) => {
   const userId = Number(req.params.id);
   const suspended = req.body?.suspended;
   if (!Number.isSafeInteger(userId) || userId < 1 || typeof suspended !== 'boolean') {
@@ -649,12 +905,16 @@ app.patch('/api/admin/users/:id/suspension', requireAuth, async (req, res) => {
   const target = await findUserById(userId);
   if (!target) return res.status(404).json({ message: 'User not found.' });
   if (target.role === 'admin') return res.status(409).json({ message: 'Administrator accounts cannot be suspended here.' });
-  await query('UPDATE users SET is_suspended = $1 WHERE id = $2;', [suspended, userId]);
-  await query(
-    `INSERT INTO audit_logs (actor_user_id, entity_type, entity_id, action, payload)
-     VALUES ($1, 'user', $2, $3, $4);`,
-    [req.user.id, String(userId), suspended ? 'user_suspended' : 'user_unsuspended', JSON.stringify({ email: target.email })],
-  );
+  await query('UPDATE users SET is_suspended = $1, status = $2 WHERE id = $3;', [suspended, suspended ? 'suspended' : 'active', userId]);
+  await writeAudit({
+    req,
+    actorId: req.user.id,
+    module: 'users',
+    action: suspended ? 'user_suspended' : 'user_unsuspended',
+    entityType: 'user',
+    entityId: userId,
+    description: suspended ? 'Suspended user account.' : 'Reactivated user account.',
+  });
   return res.json({ id: userId, suspended });
 });
 
@@ -743,6 +1003,7 @@ app.post('/api/groups', requireAuth, async (req, res) => {
   const {
     name,
     description,
+    goal,
     courseName,
     courseCode,
     meetingType,
@@ -758,8 +1019,24 @@ app.post('/api/groups', requireAuth, async (req, res) => {
     joinType,
   } = req.body;
 
-  if (!name) {
-    return res.status(400).json({ message: 'Group name is required.' });
+  if (!name || !(goal || description)) {
+    return res.status(400).json({ message: 'Group name and goal are required.' });
+  }
+  const normalizedCourseCode = String(courseCode || '').trim();
+  if (!normalizedCourseCode) {
+    return res.status(400).json({ message: 'Choose a course before creating a study group.' });
+  }
+  if (normalizedCourseCode) {
+    const course = (await listCourses(req.user.id))
+      .find((entry) => String(entry.code).toLowerCase() === normalizedCourseCode.toLowerCase());
+    if (!course) {
+      return res.status(400).json({
+        message: 'Course groups must use a course in the enrollable course catalogue.',
+      });
+    }
+    if (!course.isEnrolled) {
+      return res.status(403).json({ message: 'Enroll in this course before creating its study group.' });
+    }
   }
   const parsedCapacity = capacity === '' || capacity === undefined || capacity === null ? null : Number(capacity);
   if (parsedCapacity !== null && (!Number.isSafeInteger(parsedCapacity) || parsedCapacity < 2)) {
@@ -791,7 +1068,7 @@ app.post('/api/groups', requireAuth, async (req, res) => {
     RETURNING *;`,
     [
       String(name).trim(),
-      description ? String(description).trim() : null,
+      (goal || description) ? String(goal || description).trim() : null,
       courseName ? String(courseName).trim() : null,
       courseCode ? String(courseCode).trim() : null,
       meetingType || 'Hybrid',
@@ -833,6 +1110,7 @@ app.patch('/api/groups/:id', requireAuth, async (req, res) => {
   const {
     name,
     description,
+    goal,
     courseName,
     courseCode,
     meetingType,
@@ -877,7 +1155,7 @@ app.patch('/api/groups/:id', requireAuth, async (req, res) => {
      WHERE id = $16;`,
     [
       name ? String(name).trim() : null,
-      description ? String(description).trim() : null,
+      (goal || description) ? String(goal || description).trim() : null,
       courseName ? String(courseName).trim() : null,
       courseCode ? String(courseCode).trim() : null,
       meetingType || null,
@@ -923,6 +1201,11 @@ app.post('/api/groups/:id/enroll', requireAuth, async (req, res) => {
   if (group.join_type === 'closed') {
     return res.status(403).json({ message: 'This group is closed to new members.' });
   }
+  const course = (await listCourses(req.user.id))
+    .find((entry) => String(entry.code).toLowerCase() === String(group.course_code || '').toLowerCase());
+  if (!course || !course.isEnrolled) {
+    return res.status(403).json({ message: 'Enroll in this group’s course before joining the group.' });
+  }
   if (toArray(group.join_requirements).length > 0 && req.body?.acceptedRequirements !== true) {
     return res.status(400).json({ message: 'Confirm that you meet the group requirements before joining.' });
   }
@@ -930,7 +1213,8 @@ app.post('/api/groups/:id/enroll', requireAuth, async (req, res) => {
     'SELECT 1 FROM group_enrollments WHERE group_id = $1 AND user_id = $2 LIMIT 1;',
     [id, req.user.id],
   );
-  if (!currentMemberResult.rows.length && group.capacity && Number(group.member_count) >= Number(group.capacity)) {
+  const alreadyMember = currentMemberResult.rows.length > 0;
+  if (!alreadyMember && group.capacity && Number(group.member_count) >= Number(group.capacity)) {
     return res.status(409).json({ message: 'This study group has reached its member capacity.' });
   }
 
@@ -942,7 +1226,7 @@ app.post('/api/groups/:id/enroll', requireAuth, async (req, res) => {
   );
 
   const updated = await loadGroupById(id);
-  if (Number(group.owner_user_id) !== Number(req.user.id)) {
+  if (!alreadyMember && Number(group.owner_user_id) !== Number(req.user.id)) {
     await createNotification(Number(group.owner_user_id), 'groups', 'New group member', `${req.user.name} joined ${group.name}.`);
   }
   return res.json({ group: toGroupSummary(updated) });
@@ -952,21 +1236,59 @@ app.delete('/api/groups/:id/enroll', requireAuth, async (req, res) => {
   const id = Number(req.params.id);
   const group = await loadGroupById(id);
   if (!group) return res.status(404).json({ message: 'Group not found.' });
-  if (Number(group.owner_user_id) === Number(req.user.id)) {
-    return res.status(409).json({ message: 'Group owners cannot leave their own group. Delete the group or transfer ownership first.' });
-  }
   await query('DELETE FROM group_enrollments WHERE group_id = $1 AND user_id = $2;', [id, req.user.id]);
   const updated = await loadGroupById(id);
   return res.json({ group: toGroupSummary(updated) });
 });
 
 // Prototype AI fetcher endpoint - returns curated/stubbed links for a course/topic
+app.post('/api/ai/ask', requireAuth, reportRateLimiter, async (req, res) => {
+  const { courseCode, prompt } = req.body || {};
+  if (typeof courseCode !== 'string' || !courseCode.trim() || courseCode.length > 20
+      || typeof prompt !== 'string' || !prompt.trim()) {
+    return res.status(400).json({ message: 'Choose a course and enter a study question.' });
+  }
+
+  const selectedCourse = (await listCourses(req.user.id))
+    .find((course) => String(course.code).toLowerCase() === courseCode.trim().toLowerCase());
+  if (!selectedCourse) {
+    return res.status(400).json({ message: 'Choose a course from the StudyLink catalogue.' });
+  }
+
+  const safePrompt = prepareAiPrompt(prompt, req.user);
+  if (!isAiEnabled()) {
+    await logAiInteraction(req, selectedCourse.code, safePrompt, 'disabled');
+    return res.status(503).json({ message: 'StudyLink AI is currently disabled. Use the course resources or try again later.' });
+  }
+
+  try {
+    const result = await requestStudyGuidance({
+      courseCode: selectedCourse.code,
+      courseTitle: selectedCourse.title,
+      prompt: safePrompt,
+      user: req.user,
+    });
+    await logAiInteraction(req, selectedCourse.code, safePrompt, 'ok');
+    return res.json({
+      courseCode: selectedCourse.code,
+      reply: result.reply,
+      source: 'external-provider',
+    });
+  } catch (error) {
+    await logAiInteraction(req, selectedCourse.code, safePrompt, 'provider_error');
+    return res.status(503).json({
+      message: error instanceof Error ? error.message : 'StudyLink AI is unavailable. Try again later.',
+    });
+  }
+});
+
 app.post('/api/ai/fetch', requireAuth, async (req, res) => {
   const { courseCode, topic } = req.body || {};
   const cacheKey = `${String(courseCode || '').toUpperCase()}:${String(topic || '').trim()}`;
   const TTL = 1000 * 60 * 10; // 10 minutes
   const cached = aiFetchCache.get(cacheKey);
   if (cached && (Date.now() - cached.ts) < TTL) {
+    await logAiInteraction(req, courseCode, topic, 'cached');
     return res.json({ results: cached.results, cached: true });
   }
 
@@ -988,6 +1310,7 @@ app.post('/api/ai/fetch', requireAuth, async (req, res) => {
   }
 
   aiFetchCache.set(cacheKey, { ts: Date.now(), results });
+  await logAiInteraction(req, courseCode, topic, 'ok');
   return res.json({ results });
 });
 
@@ -1002,8 +1325,8 @@ app.post('/api/ai/report', requireAuth, reportRateLimiter, async (req, res) => {
   }
 
   const result = await query(
-    `INSERT INTO audit_logs (actor_user_id, entity_type, entity_id, action, payload)
-     VALUES ($1, $2, $3, $4, $5)
+    `INSERT INTO audit_logs (actor_user_id, entity_type, entity_id, action, payload, module, description, ip_address)
+     VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
      RETURNING id, created_at;`,
     [
       req.user.id,
@@ -1011,6 +1334,9 @@ app.post('/api/ai/report', requireAuth, reportRateLimiter, async (req, res) => {
       courseCode.trim().toUpperCase(),
       'ai_response_reported',
       JSON.stringify({ responseHeadline: responseHeadline.trim(), reason, details: details.trim() }),
+      'ai',
+      'User reported an AI response.',
+      req.ip || null,
     ],
   );
   return res.status(201).json({ report: result.rows[0] });
@@ -1198,19 +1524,15 @@ app.post('/api/reports', requireAuth, reportRateLimiter, async (req, res) => {
     [contentType, String(parsedContentId), reason, details.trim(), req.user.id],
   );
   await query(
-    `INSERT INTO audit_logs (actor_user_id, entity_type, entity_id, action, payload)
-     VALUES ($1, $2, $3, $4, $5);`,
-    [req.user.id, 'content_report', String(result.rows[0].id), 'report_created', JSON.stringify({ contentType, contentId: parsedContentId })],
+    `INSERT INTO audit_logs (actor_user_id, entity_type, entity_id, action, payload, module, description, ip_address)
+     VALUES ($1, $2, $3, $4, $5, $6, $7, $8);`,
+    [req.user.id, 'content_report', String(result.rows[0].id), 'report_created', JSON.stringify({ contentType, contentId: parsedContentId }), 'moderation', 'User submitted a content report.', req.ip || null],
   );
 
   return res.status(201).json({ report: result.rows[0] });
 });
 
-app.get('/api/admin/reports', requireAuth, async (req, res) => {
-  if (!['admin', 'moderator'].includes(req.user.role)) {
-    return res.status(403).json({ message: 'Moderator permission required.' });
-  }
-
+app.get('/api/admin/reports', requireAuth, requireRole('admin'), async (_req, res) => {
   const result = await query(
     `SELECT cr.id, cr.content_type, cr.content_id, cr.reason, cr.details, cr.status,
             cr.decision, cr.created_at, cr.reviewed_at,
@@ -1225,19 +1547,15 @@ app.get('/api/admin/reports', requireAuth, async (req, res) => {
   return res.json({ reports: result.rows });
 });
 
-app.patch('/api/admin/reports/:id', requireAuth, async (req, res) => {
-  if (!['admin', 'moderator'].includes(req.user.role)) {
-    return res.status(403).json({ message: 'Moderator permission required.' });
-  }
-
+app.patch('/api/admin/reports/:id', requireAuth, requireRole('admin'), async (req, res) => {
   const reportId = Number(req.params.id);
   const action = req.body?.action;
-  if (!Number.isSafeInteger(reportId) || reportId < 1 || !['dismiss', 'remove'].includes(action)) {
-    return res.status(400).json({ message: 'Choose whether to dismiss or remove the reported content.' });
+  if (!Number.isSafeInteger(reportId) || reportId < 1 || !['dismiss', 'remove', 'escalate'].includes(action)) {
+    return res.status(400).json({ message: 'Choose whether to dismiss, remove, or escalate the report.' });
   }
 
   const reportsResult = await query(
-    `SELECT id, content_type, content_id, status
+    `SELECT id, content_type, content_id, status, reporter_id
      FROM content_reports
      WHERE id = $1
      LIMIT 1;`,
@@ -1259,8 +1577,12 @@ app.patch('/api/admin/reports/:id', requireAuth, async (req, res) => {
     }
   }
 
-  const status = action === 'remove' ? 'removed' : 'dismissed';
-  const decision = action === 'remove' ? 'Content removed after review.' : 'Report reviewed and dismissed.';
+  const status = action === 'remove' ? 'removed' : action === 'escalate' ? 'escalated' : 'dismissed';
+  const decision = action === 'remove'
+    ? 'Content removed after review.'
+    : action === 'escalate'
+      ? 'Escalated for further review.'
+      : 'Report reviewed and dismissed.';
   await query(
     `UPDATE content_reports
      SET status = $1, decision = $2, reviewed_by = $3, reviewed_at = NOW()
@@ -1268,15 +1590,25 @@ app.patch('/api/admin/reports/:id', requireAuth, async (req, res) => {
     [status, decision, req.user.id, reportId],
   );
   await query(
-    `INSERT INTO audit_logs (actor_user_id, entity_type, entity_id, action, payload)
-     VALUES ($1, $2, $3, $4, $5);`,
-    [req.user.id, 'content_report', String(reportId), `report_${action}`, JSON.stringify({ contentType: report.content_type, contentId: report.content_id })],
+    `INSERT INTO audit_logs (actor_user_id, entity_type, entity_id, action, payload, module, description, ip_address)
+     VALUES ($1, $2, $3, $4, $5, 'moderation', $6, $7);`,
+    [
+      req.user.id,
+      'content_report',
+      String(reportId),
+      `report_${action}`,
+      JSON.stringify({ contentType: report.content_type, contentId: report.content_id }),
+      decision,
+      req.ip || null,
+    ],
   );
   await createNotification(
     Number(report.reporter_id),
     'moderation',
     'Report reviewed',
-    `Your report about this ${report.content_type} was ${action === 'remove' ? 'resolved by removing the content' : 'dismissed'}.`,
+    `Your report about this ${report.content_type} was ${
+      action === 'remove' ? 'resolved by removing the content' : action === 'escalate' ? 'escalated for further review' : 'dismissed'
+    }.`,
   );
 
   return res.json({ ok: true, status, decision });
@@ -1518,13 +1850,18 @@ app.delete('/api/sessions/:id/enroll', requireAuth, async (req, res) => {
   return res.json({ session: { ...toSessionSummary(await loadSessionById(id)), isEnrolled: false } });
 });
 
-app.get('/api/resources', requireAuth, async (_req, res) => {
+app.get('/api/resources', requireAuth, async (req, res) => {
+  const courseCode = typeof req.query.courseCode === 'string' ? req.query.courseCode.trim() : '';
   const result = await query(
     `SELECT
       r.*,
+      u.full_name AS uploader_name,
       (SELECT COUNT(*) FROM resource_enrollments re WHERE re.resource_id = r.id) AS download_count
      FROM resources r
+     LEFT JOIN users u ON u.id = r.created_by_user_id
+     WHERE ($1 = '' OR lower(r.course_code) = lower($1))
      ORDER BY r.created_at DESC, r.id DESC;`,
+    [courseCode],
   );
 
   return res.json({ resources: result.rows.map(toResourceSummary) });
@@ -1537,23 +1874,9 @@ app.get('/api/resources/:id', requireAuth, async (req, res) => {
     return res.status(404).json({ message: 'Resource not found' });
   }
 
-  const accessResult = await query(
-    `SELECT u.email, u.full_name AS name, re.accessed_at AS enrolled_at
-     FROM resource_enrollments re
-     JOIN users u ON u.id = re.user_id
-     WHERE re.resource_id = $1
-     ORDER BY re.accessed_at ASC;`,
-    [id],
-  );
-
   return res.json({
     resource: {
       ...toResourceSummary(resourceRow),
-      accesses: accessResult.rows.map((row) => ({
-        email: row.email,
-        name: row.name,
-        enrolledAt: row.enrolled_at,
-      })),
     },
   });
 });
@@ -1561,8 +1884,13 @@ app.get('/api/resources/:id', requireAuth, async (req, res) => {
 // Get current user's saved resources (personal library)
 app.get('/api/my/resources', requireAuth, async (req, res) => {
   const result = await query(
-    `SELECT r.* FROM resources r
+    `SELECT
+       r.*,
+       u.full_name AS uploader_name,
+       (SELECT COUNT(*) FROM resource_enrollments all_accesses WHERE all_accesses.resource_id = r.id) AS download_count
+     FROM resources r
      JOIN resource_enrollments re ON re.resource_id = r.id
+     LEFT JOIN users u ON u.id = r.created_by_user_id
      WHERE re.user_id = $1
      ORDER BY re.accessed_at DESC NULLS LAST, r.id DESC;`,
     [req.user.id],
@@ -1581,8 +1909,8 @@ app.delete('/api/my/resources/:id', requireAuth, async (req, res) => {
 app.post('/api/resources', requireAuth, async (req, res) => {
   const { title, resourceType, url, description, usageNotes, audience, sourceNote, courseCode } = req.body;
 
-  if (!title || !resourceType || !url) {
-    return res.status(400).json({ message: 'Title, type, and URL are required.' });
+  if (!title || !resourceType || !url || !sourceNote || !courseCode) {
+    return res.status(400).json({ message: 'Title, type, URL, course code, and source note are required.' });
   }
   if (String(title).length > 160 || String(resourceType).length > 40 || String(url).length > 2048
       || String(description || '').length > 2000 || String(sourceNote || '').length > 1000) {
@@ -1596,6 +1924,11 @@ app.post('/api/resources', requireAuth, async (req, res) => {
   }
   if (!['http:', 'https:'].includes(validatedUrl.protocol)) {
     return res.status(400).json({ message: 'Resource URL must use HTTP or HTTPS.' });
+  }
+  const course = (await listCourses(req.user.id))
+    .find((entry) => String(entry.code).toLowerCase() === String(courseCode).trim().toLowerCase());
+  if (!course) {
+    return res.status(400).json({ message: 'Choose a course from the StudyLink catalogue.' });
   }
 
   const result = await query(
@@ -1618,8 +1951,8 @@ app.post('/api/resources', requireAuth, async (req, res) => {
       description ? String(description).trim() : null,
       usageNotes ? String(usageNotes).trim() : null,
       audience ? String(audience).trim() : null,
-      sourceNote ? String(sourceNote).trim() : null,
-      courseCode ? String(courseCode).trim() : null,
+      String(sourceNote).trim(),
+      String(course.code).trim(),
       req.user.id,
     ],
   );
@@ -1731,11 +2064,7 @@ app.get('/api/academic/schools', requireAuth, async (_req, res) => {
   return res.json({ schools: result.rows });
 });
 
-app.post('/api/academic/schools', requireAuth, async (req, res) => {
-  if (req.user.role !== 'admin') {
-    return res.status(403).json({ message: 'Admin permission required.' });
-  }
-
+app.post('/api/academic/schools', requireAuth, requireRole('admin'), async (req, res) => {
   const { name, shortCode } = req.body || {};
   if (!name) return res.status(400).json({ message: 'School name is required.' });
 
@@ -1759,11 +2088,7 @@ app.get('/api/academic/programs', requireAuth, async (req, res) => {
   return res.json({ programs: result.rows });
 });
 
-app.post('/api/academic/programs', requireAuth, async (req, res) => {
-  if (req.user.role !== 'admin') {
-    return res.status(403).json({ message: 'Admin permission required.' });
-  }
-
+app.post('/api/academic/programs', requireAuth, requireRole('admin'), async (req, res) => {
   const { schoolId, name, code } = req.body || {};
   if (!schoolId || !name) return res.status(400).json({ message: 'School and program name are required.' });
 
@@ -1820,11 +2145,7 @@ app.get('/api/academic/courses/:id', requireAuth, async (req, res) => {
   return res.json({ course: result.rows[0] });
 });
 
-app.post('/api/academic/courses', requireAuth, async (req, res) => {
-  if (req.user.role !== 'admin') {
-    return res.status(403).json({ message: 'Admin permission required.' });
-  }
-
+app.post('/api/academic/courses', requireAuth, requireRole('admin'), async (req, res) => {
   const { programId, semesterId, code, title, description } = req.body || {};
   if (!code || !title) return res.status(400).json({ message: 'Course code and title are required.' });
 
@@ -1840,21 +2161,38 @@ app.post('/api/academic/courses', requireAuth, async (req, res) => {
 
 app.get('/api/academic/courses/:id/resources', requireAuth, async (req, res) => {
   const id = Number(req.params.id);
-  const result = await query('SELECT id, title, url, resource_type FROM course_resources WHERE course_id = $1 ORDER BY created_at DESC;', [id]);
-  return res.json({ resources: result.rows });
+  const course = await loadCourseDetails(id, req.user.id);
+  if (!course) return res.status(404).json({ message: 'Course not found.' });
+  return res.json({ resources: course.resources || [] });
 });
 
 app.post('/api/academic/courses/:id/resources', requireAuth, async (req, res) => {
   const id = Number(req.params.id);
-  const { title, url, resourceType } = req.body || {};
-  if (!title || !url) return res.status(400).json({ message: 'Title and URL are required.' });
+  const { title, url, resourceType, sourceNote } = req.body || {};
+  if (!title || !url || !resourceType || !sourceNote) {
+    return res.status(400).json({ message: 'Title, URL, type, and source note are required.' });
+  }
+  const course = await loadCourseDetails(id, req.user.id);
+  if (!course) return res.status(404).json({ message: 'Course not found.' });
+  let validatedUrl;
+  try {
+    validatedUrl = new URL(String(url).trim());
+  } catch {
+    return res.status(400).json({ message: 'Resource URL must be a valid HTTP or HTTPS link.' });
+  }
+  if (!['http:', 'https:'].includes(validatedUrl.protocol)) {
+    return res.status(400).json({ message: 'Resource URL must use HTTP or HTTPS.' });
+  }
 
   const result = await query(
-    'INSERT INTO course_resources (course_id, title, url, resource_type, created_by_user_id) VALUES ($1, $2, $3, $4, $5) RETURNING id, title, url, resource_type;'
-    , [id, String(title).trim(), String(url).trim(), resourceType ? String(resourceType).trim() : null, req.user.id],
+    `INSERT INTO resources
+       (title, resource_type, url, description, usage_notes, audience, source_note, course_code, created_by_user_id)
+     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
+     RETURNING id;`,
+    [String(title).trim(), String(resourceType).trim(), String(url).trim(), null, null, null, String(sourceNote).trim(), course.code, req.user.id],
   );
 
-  return res.status(201).json({ resource: result.rows[0] });
+  return res.status(201).json({ resource: toResourceSummary(await loadResourceById(result.rows[0].id)) });
 });
 
 app.get('/api/health', async (_req, res) => {
@@ -1882,15 +2220,33 @@ app.get('/', (_req, res) => {
   });
 });
 
-const uploadsPath = process.env.STUDYLINK_UPLOADS_PATH || path.join(process.cwd(), 'public', 'uploads');
+const uploadsPath = process.env.STUDYLINK_UPLOADS_PATH
+  || (process.env.VERCEL ? path.join(os.tmpdir(), 'studylink-uploads') : path.join(process.cwd(), 'public', 'uploads'));
 if (!fs.existsSync(uploadsPath)) {
   fs.mkdirSync(uploadsPath, { recursive: true });
 }
 
 app.post('/api/uploads', requireAuth, uploadRateLimiter, async (req, res) => {
-  const { filename, data } = req.body || {};
+  const { filename, data, title, resourceType, courseCode, sourceNote, description = '' } = req.body || {};
   if (typeof filename !== 'string' || typeof data !== 'string' || !filename.trim() || !data) {
     return res.status(400).json({ message: 'Filename and base64 data are required.' });
+  }
+
+  const hasResourceMetadata = [title, resourceType, courseCode, sourceNote].some((value) => value !== undefined);
+  let resourceCourse = null;
+  if (hasResourceMetadata) {
+    if (typeof title !== 'string' || !title.trim() || title.length > 160
+        || typeof resourceType !== 'string' || !uploadResourceTypes.has(resourceType.trim().toLowerCase())
+        || typeof courseCode !== 'string' || !courseCode.trim()
+        || typeof sourceNote !== 'string' || !sourceNote.trim() || sourceNote.length > 1000
+        || typeof description !== 'string' || description.length > 2000) {
+      return res.status(400).json({ message: 'A title, supported resource type, course code, source note, and valid description are required to share an upload.' });
+    }
+    resourceCourse = (await listCourses(req.user.id))
+      .find((entry) => String(entry.code).toLowerCase() === courseCode.trim().toLowerCase());
+    if (!resourceCourse) {
+      return res.status(400).json({ message: 'Choose a course from the StudyLink catalogue before uploading.' });
+    }
   }
 
   const name = path.basename(filename.trim());
@@ -1905,10 +2261,34 @@ app.post('/api/uploads', requireAuth, uploadRateLimiter, async (req, res) => {
   if (buffer.length === 0 || buffer.length > maxUploadBytes || buffer.toString('base64') !== data) {
     return res.status(400).json({ message: 'The uploaded file data is invalid or exceeds the 5 MB limit.' });
   }
+  if (!hasExpectedFileSignature(extension, buffer)) {
+    return res.status(400).json({ message: 'The file contents do not match an allowed file type.' });
+  }
+  if (hasResourceMetadata && resourceType.trim().toLowerCase() === 'pdf' && extension !== '.pdf') {
+    return res.status(400).json({ message: 'Choose a PDF file for a PDF resource.' });
+  }
   const safeName = `${Date.now()}_${path.basename(name).replace(/[^a-zA-Z0-9_.-]/g, '_')}`;
   const outPath = path.join(uploadsPath, safeName);
   fs.writeFileSync(outPath, buffer, { flag: 'wx' });
-  return res.status(201).json({ url: `/api/uploads/${safeName}` });
+  const url = `/api/uploads/${safeName}`;
+  if (!hasResourceMetadata) {
+    return res.status(201).json({ url });
+  }
+
+  try {
+    const result = await query(
+      `INSERT INTO resources
+         (title, resource_type, url, description, usage_notes, audience, source_note, course_code, created_by_user_id)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
+       RETURNING id;`,
+      [title.trim(), resourceType.trim(), url, description.trim() || null, null, null, sourceNote.trim(), resourceCourse.code, req.user.id],
+    );
+    const resource = await loadResourceById(result.rows[0].id);
+    return res.status(201).json({ url, resource: toResourceSummary(resource) });
+  } catch (error) {
+    fs.unlinkSync(outPath);
+    throw error;
+  }
 });
 
 app.get(['/uploads/:filename', '/api/uploads/:filename'], requireAuth, (req, res) => {
@@ -1957,19 +2337,23 @@ async function start() {
     throw new Error('DATABASE_URL must be configured in production.');
   }
 
-  if (process.env.NODE_ENV === 'production' && !process.env.AUTH_SECRET) {
+  if (process.env.NODE_ENV === 'production' && !String(process.env.AUTH_SECRET || '').trim()) {
     throw new Error('AUTH_SECRET must be configured in production.');
   }
 
   await healthcheck();
-  app.listen(PORT, () => {
+  app.listen(PORT, '0.0.0.0', () => {
     // eslint-disable-next-line no-console
     console.log(`Backend server listening at http://localhost:${PORT}`);
   });
 }
 
-start().catch((error) => {
-  // eslint-disable-next-line no-console
-  console.error('Failed to start backend server:', error);
-  process.exit(1);
-});
+export default app;
+
+if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+  start().catch((error) => {
+    // eslint-disable-next-line no-console
+    console.error('Failed to start backend server:', error);
+    process.exit(1);
+  });
+}

@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
+import { useNavigate } from 'react-router-dom';
 import { apiFetch } from '../lib/apiClient';
-import { getInitials, setStoredAuth } from '../lib/session';
+import { clearStoredAuth, getInitials, setStoredAuth } from '../lib/session';
 import { Card } from '../components/Card';
 
 type ProfileResponse = {
@@ -35,6 +36,7 @@ type ProfileResponse = {
 };
 
 function Profile() {
+  const navigate = useNavigate();
   const [profile, setProfile] = useState<ProfileResponse | null>(null);
   const [loading, setLoading] = useState(true);
   const [isEditing, setIsEditing] = useState(false);
@@ -112,6 +114,46 @@ function Profile() {
       setSaveMessage('Your profile and preference changes have been saved.');
     } catch (error) {
       setSaveError(error instanceof Error ? error.message : 'Could not save your profile changes.');
+    }
+  };
+
+  const handleExportData = async () => {
+    try {
+      const response = await apiFetch('/api/profile/export');
+      if (!response.ok) {
+        throw new Error('Export failed');
+      }
+
+      const data = await response.json();
+      const blob = new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' });
+      const url = URL.createObjectURL(blob);
+      const anchor = document.createElement('a');
+      anchor.href = url;
+      anchor.download = `studylink-profile-${profile?.user.id || 'export'}.json`;
+      anchor.click();
+      URL.revokeObjectURL(url);
+      setSaveMessage('Your StudyLink data export has been downloaded.');
+      setSaveError('');
+    } catch (error) {
+      setSaveError(error instanceof Error ? error.message : 'Could not export your data.');
+    }
+  };
+
+  const handleDeleteAccount = async () => {
+    const confirmed = window.confirm('This removes your StudyLink account and the data connected to it. This action cannot be undone.');
+    if (!confirmed) {
+      return;
+    }
+
+    try {
+      const response = await apiFetch('/api/profile', { method: 'DELETE' });
+      if (!response.ok) {
+        throw new Error('Delete failed');
+      }
+      clearStoredAuth();
+      navigate('/login');
+    } catch (error) {
+      setSaveError(error instanceof Error ? error.message : 'Could not delete your account.');
     }
   };
 
@@ -291,6 +333,10 @@ function Profile() {
                 <button type="button" className="button button-primary" onClick={handleSave}>Save profile and preferences</button>
               </div>
             ) : null}
+            <div className="form-actions" style={{ marginTop: '1rem', justifyContent: 'flex-start' }}>
+              <button type="button" className="button button-secondary" onClick={handleExportData}>Export my data</button>
+              <button type="button" className="button button-secondary" onClick={handleDeleteAccount}>Delete my account</button>
+            </div>
           </div>
         </section>
       </div>

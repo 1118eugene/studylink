@@ -1,3 +1,13 @@
+a:focus-visible,
+button:focus-visible,
+input:focus-visible,
+select:focus-visible,
+textarea:focus-visible,
+[role='button']:focus-visible {
+  outline: 3px solid #2563eb;
+  outline-offset: 3px;
+}
+
 .app-shell {
   display: flex;
   min-height: 100vh;
@@ -568,6 +578,59 @@ nav {
   flex-wrap: wrap;
 }
 
+.install-page {
+  padding-top: 2rem;
+  padding-bottom: 3rem;
+}
+
+.install-card {
+  max-width: 760px;
+  margin: 0 auto;
+  padding: clamp(1.25rem, 4vw, 2.5rem);
+}
+
+.install-card h1 {
+  margin: 0.3rem 0 0.8rem;
+}
+
+.install-card > p {
+  max-width: 62ch;
+}
+
+.install-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.75rem;
+  margin: 1.5rem 0;
+}
+
+.install-status {
+  padding: 0.75rem 1rem;
+  border-radius: 0.75rem;
+  background: var(--sl-brand-soft);
+  color: var(--sl-text-primary);
+}
+
+.install-download-note {
+  border-left: 3px solid var(--sl-brand);
+  padding-left: 0.85rem;
+  color: var(--sl-text-secondary);
+}
+
+.install-instructions {
+  border-top: 1px solid var(--sl-border-subtle);
+  margin-top: 1.5rem;
+  padding-top: 1rem;
+}
+
+.install-instructions h2 {
+  font-size: 1.1rem;
+}
+
+.install-instructions li {
+  margin: 0.5rem 0;
+}
+
 .button-sm {
   padding: 0.55rem 0.9rem;
   font-size: 0.9rem;
@@ -580,6 +643,11 @@ nav {
 
   .hero-landing-summary-grid {
     grid-template-columns: 1fr;
+  }
+
+  .install-actions {
+    align-items: stretch;
+    flex-direction: column;
   }
 }
 
@@ -702,7 +770,8 @@ nav {
   display: flex;
   align-items: center;
   justify-content: center;
-  background: linear-gradient(135deg, #f7f8fc 0%, #ffffff 100%);
+  color: var(--sl-text-primary);
+  background: linear-gradient(135deg, var(--sl-surface-sunken) 0%, var(--sl-surface) 100%);
   padding: 2rem 1.5rem;
 }
 
@@ -712,8 +781,9 @@ nav {
 }
 
 .auth-card {
-  background: #ffffff;
-  border: 1px solid #e2e8f0;
+  color: var(--sl-text-primary);
+  background: var(--sl-surface-raised);
+  border: 1px solid var(--sl-border-subtle);
   border-radius: 24px;
   padding: 3rem 2rem;
   box-shadow: 0 20px 50px rgba(15, 23, 42, 0.1);
@@ -722,11 +792,11 @@ nav {
 .auth-card h1 {
   font-size: 2rem;
   margin: 0 0 1rem;
-  color: #0f172a;
+  color: var(--sl-text-primary);
 }
 
 .auth-subtitle {
-  color: #6b7280;
+  color: var(--sl-text-secondary);
   margin: 0 0 2rem;
   font-size: 1.05rem;
 }
@@ -743,7 +813,7 @@ nav {
 }
 
 .form-group label {
-  color: #0f172a;
+  color: var(--sl-text-primary);
   font-weight: 600;
   font-size: 0.95rem;
 }
@@ -751,10 +821,11 @@ nav {
 .form-input {
   width: 100%;
   padding: 0.95rem;
-  border: 1px solid #cbd5e1;
+  border: 1px solid var(--sl-control-border);
   border-radius: 12px;
   font-size: 1rem;
-  color: #0f172a;
+  color: var(--sl-text-primary);
+  background: var(--sl-surface);
   transition: all 0.2s ease;
 }
 
@@ -773,14 +844,29 @@ nav {
 
 .auth-footer {
   text-align: center;
-  color: #6b7280;
+  color: var(--sl-text-secondary);
   font-size: 0.95rem;
 }
 
 .auth-link {
-  color: #2563eb;
+  color: var(--sl-brand);
   text-decoration: none;
   font-weight: 600;
+}
+
+.auth-error,
+.form-help {
+  margin: 0;
+}
+
+.auth-error {
+  color: var(--sl-danger);
+}
+
+.form-help {
+  color: var(--sl-text-secondary);
+  font-size: 0.9rem;
+  line-height: 1.5;
 }
 
 .auth-link:hover {
@@ -2033,7 +2119,17 @@ nav {
   .form-grid-two,
   .discover-filters,
   .session-card {
-    grid-template-columns: 1fr;
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .form-grid > * {
+    min-width: 0;
+  }
+
+  .form-grid :is(input, select, textarea) {
+    width: 100%;
+    min-width: 0;
+    max-width: 100%;
   }
 
   .dashboard-sections {

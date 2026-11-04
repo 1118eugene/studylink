@@ -13,7 +13,7 @@ The clients call the API over HTTP and send bearer tokens for authenticated rout
 
 When `DATABASE_URL` is present, `apps/api/backend/lib/db.js` uses PostgreSQL. Apply all SQL migrations in order with `npm run migrate`. The schema includes users, course enrollments, groups and memberships, sessions and RSVPs, resources, reports, notifications, and audit events.
 
-When `DATABASE_URL` is absent, the API uses the local JSON adapter. It seeds first-run state from `apps/api/backend/data.json`, writes to `data.local.json` (or `STUDYLINK_DATA_PATH`), and emulates the application's SQL operations. This mode is intended for development and test runs only. It is not transactional or suitable for concurrent hosted use.
+When `DATABASE_URL` is absent, the API uses the local JSON adapter. It starts with empty state, writes to `data.local.json` (or `STUDYLINK_DATA_PATH`), and emulates the application's SQL operations. This mode is intended for development and test runs only. It is not transactional or suitable for concurrent hosted use.
 
 Uploads are validated by extension, base64 encoding, and a 5 MiB decoded-size limit. Files are written beneath `STUDYLINK_UPLOADS_PATH` or `apps/api/public/uploads`. Current static file serving is suitable for a local prototype; hosted deployments should move uploads to durable storage and define an explicit private-resource access policy.
 

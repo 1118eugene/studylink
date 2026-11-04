@@ -15,17 +15,24 @@ function SignUp({ onAuthSuccess }: SignUpProps) {
     program: '',
     password: '',
     confirmPassword: '',
+    privacyAccepted: false,
   });
   const [error, setError] = useState('');
   const [invalidFields, setInvalidFields] = useState<{ password?: boolean; confirmPassword?: boolean; email?: boolean }>({});
   const navigate = useNavigate();
-  const passwordTooShort = formData.password.length > 0 && formData.password.length < 8;
+  const passwordWeak = formData.password.length > 0
+    && (formData.password.length < 12
+      || !/[a-z]/.test(formData.password)
+      || !/[A-Z]/.test(formData.password)
+      || !/[0-9]/.test(formData.password)
+      || !/[^A-Za-z0-9]/.test(formData.password));
   const passwordMismatch = formData.confirmPassword.length > 0 && formData.password !== formData.confirmPassword;
 
   const handleChange = (e: ChangeEvent<HTMLInputElement>) => {
+    const nextValue = e.target.type === 'checkbox' ? e.target.checked : e.target.value;
     setFormData({
       ...formData,
-      [e.target.name]: e.target.value,
+      [e.target.name]: nextValue,
     });
     if (invalidFields[e.target.name as 'password' | 'confirmPassword' | 'email']) {
       setInvalidFields((current) => ({ ...current, [e.target.name]: false }));
@@ -42,8 +49,17 @@ function SignUp({ onAuthSuccess }: SignUpProps) {
       return;
     }
 
-    if (formData.password.trim().length < 8) {
-      setError('Password must be at least 8 characters long.');
+    if (!formData.privacyAccepted) {
+      setError('Please confirm the privacy notice before creating your account.');
+      return;
+    }
+
+    if (formData.password.length < 12
+        || !/[a-z]/.test(formData.password)
+        || !/[A-Z]/.test(formData.password)
+        || !/[0-9]/.test(formData.password)
+        || !/[^A-Za-z0-9]/.test(formData.password)) {
+      setError('Use at least 12 characters with uppercase and lowercase letters, a number, and a symbol.');
       setInvalidFields({ password: true });
       return;
     }
@@ -81,7 +97,7 @@ function SignUp({ onAuthSuccess }: SignUpProps) {
       onAuthSuccess();
       navigate('/dashboard');
     } catch (err) {
-      setError('Unable to connect to the backend.');
+      setError('We could not reach StudyLink. Check your connection and try again; your entries are still here.');
     }
   };
 
@@ -94,8 +110,9 @@ function SignUp({ onAuthSuccess }: SignUpProps) {
 
           <form onSubmit={handleSubmit} className="auth-form">
             <div className="form-group">
-              <label>Full name</label>
+              <label htmlFor="signup-full-name">Full name</label>
               <input
+                id="signup-full-name"
                 type="text"
                 name="fullName"
                 placeholder="Violet Eugene"
@@ -107,8 +124,9 @@ function SignUp({ onAuthSuccess }: SignUpProps) {
             </div>
 
             <div className="form-group">
-              <label>Email</label>
+              <label htmlFor="signup-email">Email</label>
               <input
+                id="signup-email"
                 type="email"
                 name="email"
                 placeholder="Enter your email"
@@ -120,8 +138,9 @@ function SignUp({ onAuthSuccess }: SignUpProps) {
             </div>
 
             <div className="form-group">
-              <label>University</label>
+              <label htmlFor="signup-university">University / institution</label>
               <input
+                id="signup-university"
                 type="text"
                 name="university"
                 placeholder="USIU-Africa"
@@ -133,8 +152,9 @@ function SignUp({ onAuthSuccess }: SignUpProps) {
             </div>
 
             <div className="form-group">
-              <label>Programme</label>
+              <label htmlFor="signup-programme">Programme</label>
               <input
+                id="signup-programme"
                 type="text"
                 name="program"
                 placeholder="Your academic programme"
@@ -146,24 +166,29 @@ function SignUp({ onAuthSuccess }: SignUpProps) {
             </div>
 
             <div className="form-group">
-              <label>Password</label>
+              <label htmlFor="signup-password">Password</label>
               <input
+                id="signup-password"
                 type="password"
                 name="password"
                 placeholder="Create a password"
                 value={formData.password}
                 onChange={handleChange}
                 className={`form-input ${invalidFields.password ? 'input-invalid' : ''}`}
-                minLength={8}
+                minLength={12}
+                maxLength={128}
+                autoComplete="new-password"
+                aria-describedby="signup-password-help"
                 required
               />
-              <p className="form-help">Use at least 8 characters for your password.</p>
-              {passwordTooShort ? <p className="form-error">Password is too short. Add at least 8 characters.</p> : null}
+              <p className="form-help" id="signup-password-help">Use 12–128 characters with uppercase and lowercase letters, a number, and a symbol.</p>
+              {passwordWeak ? <p className="form-error">Password does not meet the strength requirements.</p> : null}
             </div>
 
             <div className="form-group">
-              <label>Confirm password</label>
+              <label htmlFor="signup-confirm-password">Confirm password</label>
               <input
+                id="signup-confirm-password"
                 type="password"
                 name="confirmPassword"
                 placeholder="Confirm your password"
@@ -175,7 +200,22 @@ function SignUp({ onAuthSuccess }: SignUpProps) {
               {passwordMismatch ? <p className="form-error">The passwords do not match.</p> : null}
             </div>
 
-            {error ? <p className="auth-error">{error}</p> : null}
+            <label className="checkbox-row" htmlFor="signup-privacy-consent">
+              <input
+                id="signup-privacy-consent"
+                type="checkbox"
+                name="privacyAccepted"
+                checked={formData.privacyAccepted}
+                onChange={handleChange}
+                required
+              />
+              <span>
+                I understand that StudyLink stores my profile, course activity, and shared academic materials for study coordination. I can update or delete my account and data from my profile later.
+              </span>
+            </label>
+
+            <p className="form-help">StudyLink uses your institution and programme to connect academic content and groups. You can update your profile later.</p>
+            {error ? <p className="auth-error" role="alert">{error}</p> : null}
 
             <button type="submit" className="button button-primary auth-button">Create account</button>
           </form>

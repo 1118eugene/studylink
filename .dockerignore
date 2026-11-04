@@ -13,4 +13,3 @@ apps/web/**
 !apps/web/package.json
 apps/mobile/**
 !apps/mobile/package.json
-apps/api/backend/data.json
