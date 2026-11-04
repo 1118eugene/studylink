@@ -76,6 +76,8 @@ export const api = {
   profile: () => request<ProfileResponse>('/api/profile'),
   updateProfile: (updates: Partial<User>) =>
     request<ProfileResponse>('/api/profile', { method: 'PATCH', body: JSON.stringify(updates) }),
+  exportProfile: () => request<Record<string, unknown>>('/api/profile/export'),
+  deleteProfile: () => request<{ message: string }>('/api/profile', { method: 'DELETE' }),
   courses: () => request<{ courses: Course[] }>('/api/courses'),
   enrollCourse: (id: number) =>
     request<{ course: Course }>(`/api/courses/${id}/enroll`, { method: 'POST' }),
@@ -105,13 +107,20 @@ export const api = {
     request<{ session: Session }>(`/api/sessions/${id}`, { method: 'PATCH', body: JSON.stringify(body) }),
   deleteSession: (id: number) =>
     request<void>(`/api/sessions/${id}`, { method: 'DELETE' }),
-  resources: () => request<{ resources: Resource[] }>('/api/resources'),
+  resources: (courseCode?: string) =>
+    request<{ resources: Resource[] }>(`/api/resources${courseCode ? `?courseCode=${encodeURIComponent(courseCode)}` : ''}`),
   resource: (id: number) => request<{ resource: Resource }>(`/api/resources/${id}`),
   library: () => request<{ resources: Resource[] }>('/api/my/resources'),
   saveResource: (id: number) =>
     request<{ resource: Resource }>(`/api/resources/${id}/enroll`, { method: 'POST' }),
   reportContent: (body: CreateContentReportRequest) =>
     request<{ report: { id: number; status: string } }>('/api/reports', {
+      method: 'POST',
+      body: JSON.stringify(body),
+    }),
+  aiStatus: () => request<{ provider: { enabled: boolean; configured: boolean } }>('/api/ai/status'),
+  askAi: (body: { courseCode: string; prompt: string; messages: Array<{ role: 'user' | 'assistant'; content: string }> }) =>
+    request<{ courseCode: string; reply: string; source: string }>('/api/ai/ask', {
       method: 'POST',
       body: JSON.stringify(body),
     }),

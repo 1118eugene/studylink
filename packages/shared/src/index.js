@@ -8,3 +8,4 @@ export const reportReasons = [
   'Other',
 ];
 export { designTokens } from './designTokens.js';
+export { studyAssistantModes, buildLocalStudyReply, buildCourseStarterMaterials } from './studyAssistant.js';

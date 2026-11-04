@@ -1,3 +1,5 @@
+import { buildCourseStarterMaterials } from '@studylink/shared';
+
 export type CatalogResourceType =
   | 'Note'
   | 'PDF'
@@ -18,6 +20,7 @@ export type CatalogResource = {
   duration?: string;
   url: string;
   fallbackUrl?: string;
+  isStarterMaterial?: boolean;
 };
 
 export type CatalogCourse = {
@@ -213,16 +216,21 @@ function buildNoteContent(seed: CourseSeed, topic: string) {
 
 function buildPdfContent(seed: CourseSeed, title: string) {
   return buildDataUrl(`${seed.code} PDF Guide: ${title}`,
-    buildSection('Executive summary', buildParagraph(`This PDF guide is a fully researched study resource for ${seed.title}. It brings together the key theory, literature review, practical examples, and revision strategy so that learners can use it as a complete answer reference.`)) +
-    buildSection('Why this matters', buildParagraph(`${title} is important because it appears in the course’s core assessment objectives and helps students demonstrate both understanding and application. This guide explains why the topic is valuable and how it should be used in assignments.`)) +
-    buildSection('Literature review', buildParagraph(`Course and academic literature often frame this topic in terms of problem solving, evaluation, and justification. This section summarises the most relevant perspectives and the reason they are emphasised in ${seed.title}.`)) +
+    buildSection('How to use this guide', buildParagraph(`This StudyLink-generated worksheet helps you organize your study of ${title} in ${seed.title}. It is not a researched or official course document; use your approved readings and lecture materials for definitions and facts.`)) +
+    buildSection('Check the course outcomes', buildList(seed.objectives.map((objective) => `Connect your work on ${title} to this outcome: ${objective}`))) +
+    buildSection('Build your own evidence-based notes', buildList([
+      `Copy the course definition of ${title} from an approved source and record the source.`,
+      'List the key steps, rules, evidence, or assumptions taught in class.',
+      'Add an example from a lecture, textbook, lab, or assignment and explain each step.',
+      'Write down what the example does not cover or where the method may not apply.',
+    ])) +
     buildSection('Core definitions', buildDefinitionList([
       [`${seed.code} concept`, `A clear description of the topic and how it functions within the course.`],
       ['Practical application', 'How and where this topic is used in assignments, projects, or exam questions.'],
       ['Evaluation criteria', 'The elements lecturers look for in a strong answer.'],
     ])) +
     buildSection('Application example', `<div class="pdf-box">${escapeHtml(`Application example: This section walks through a real course-style problem step by step, showing how to use the topic effectively.`)}<br/><br/>${escapeHtml(`Scenario: A student must solve or evaluate a task related to ${title.toLowerCase()}. The answer should define the concept, show how it applies, and explain why it is correct.`).replace(/\n/g, '<br/>')}</div>`) +
-    buildSection('Research implications', buildParagraph(`The key implication for students is that a strong answer combines concept, example, and justification. This guide emphasises the reasoning and evidence that make the response convincing.`)) +
+    buildSection('Reasoning checklist', buildParagraph('A practice answer should make its reasoning visible: state the relevant idea, support it with course evidence, apply it to the task, and check the result against the question.')) +
     buildSection('Comparison with related topics', buildList([
       `Why ${title.toLowerCase()} is different from similar course topics.`,
       'When to use this topic instead of another one.',
@@ -234,14 +242,13 @@ function buildPdfContent(seed: CourseSeed, title: string) {
       'Use the comparison section to test your concept distinctions.',
       'Practice one sample question using the guide.',
     ])) +
-    buildFooter(`This PDF resource is created to be a deep, teacher-quality study document for ${seed.code}.`),
+    buildFooter('Generated StudyLink worksheet. It contains study prompts, not verified subject content, a PDF file, or an official answer reference.'),
   );
 }
 
 function buildPodcastContent(seed: CourseSeed, topic: string) {
   return buildDataUrl(`${seed.code} Podcast Notes: ${topic}`,
-    buildSection('Episode summary', buildParagraph(`This podcast-style resource is written like a researched lecture notes page. It provides the topic, the underlying research idea, and the practical conclusion so listeners can capture the essential learning in one place.`)) +
-    buildSection('Research context', buildParagraph(`Studies and course materials show that listening with purpose improves retention. This section summarises the key research idea behind ${topic.toLowerCase()} and the lessons students need for ${seed.title}.`)) +
+    buildSection('Text revision script', buildParagraph(`This is a StudyLink-generated read-aloud script for reviewing ${topic.toLowerCase()} in ${seed.title}; it is not an audio recording or researched lecture.`)) +
     buildSection('Main points', buildList([
       `What ${topic.toLowerCase()} means and why it is important in ${seed.title}.`,
       'The strongest example that helps make the concept memorable.',
@@ -256,17 +263,18 @@ function buildPodcastContent(seed: CourseSeed, topic: string) {
       'How does it apply to the next assignment or exam?',
       'What action should you take after listening to this resource?',
     ])) +
-    buildFooter(`This podcast notes page is designed to be a deep, research-style learning resource for ${seed.code}.`),
+    buildFooter('Generated text study aid only. Check subject explanations against official course materials.'),
   );
 }
 
 function buildVideoContent(seed: CourseSeed, topic: string) {
   return buildDataUrl(`${seed.code} Video Companion: ${topic}`,
-    buildSection('Visual summary', buildParagraph(`This companion content is written like a video study guide. It explains the topic, highlights the key visual steps, and identifies the exact research-backed evidence students should focus on while watching.`)) +
-    buildSection('Research highlights', buildList([
-      'The topic is explained in a stepwise process.',
-      'A common mistake is compared with the recommended approach.',
-      'The visual cues are tied to the course learning objectives.',
+    buildSection('Visual study activity', buildParagraph(`Use this storyboard to make your own diagram while studying ${topic.toLowerCase()}. It is a text activity, not a video lesson or a source of verified subject facts.`)) +
+    buildSection('Storyboard checklist', buildList([
+      `Write the course definition of ${topic.toLowerCase()} and cite the source.`,
+      'Draw the process, structure, or relationships as taught in class.',
+      'Annotate one course example and label each reasoning step.',
+      'Add a common error only after checking it against course feedback or readings.',
     ])) +
     buildSection('Video walkthrough', `<div class="media-box">${escapeHtml(`Video walkthrough: This section describes the flow of a typical explanatory video, including what students should pause on and what to summarise.`)}<br/><br/>${escapeHtml(`1. Start with the topic definition.
 2. Show a concrete example.
@@ -277,109 +285,49 @@ function buildVideoContent(seed: CourseSeed, topic: string) {
       'Draw the concept or process diagram discussed in the video.',
       'Note one application example and one caution or limitation.',
     ])) +
-    buildFooter(`This video companion is created to feel like a full lecture-support resource for ${seed.code}.`),
+    buildFooter('Generated visual organizer. Check the underlying concepts against official course materials.'),
   );
 }
 
 function buildMcqContent(seed: CourseSeed, topic: string) {
-  return buildDataUrl(`${seed.code} MCQ Drill: ${topic}`,
-    buildSection('Practice questions', buildParagraph(`This MCQ drill provides a structured study exercise with clear rationale and answer review. It is written to feel like exam preparation material from a course tutor.`)) +
-    buildMcqQuestionBlock(`In ${seed.title}, which description best captures ${topic.toLowerCase()}?`, [
-      'A practical method used for solving the course problem.',
-      'A vague statement with no application.',
-      'A historical definition unrelated to the topic.',
-      'A list of terms without meaning.',
-    ], 0, `This answer is best because it directly matches the course emphasis on applying the concept to solve actual problems, while the other choices are vague or off-topic.`) +
-    buildMcqQuestionBlock(`When applying ${topic.toLowerCase()} in a real task, what should you do first?`, [
-      'Choose the first idea that comes to mind.',
-      'Identify the problem requirement and select the appropriate approach.',
-      'Write a long answer without a plan.',
-      'Ignore the context and use a memorised formula.',
-    ], 1, `This answer is best because the first step in a strong solution is understanding the problem before selecting the correct approach; the other choices ignore the context or lead to unfocused work.`) +
-    buildMcqQuestionBlock(`Which student answer shows the strongest reasoning for ${topic.toLowerCase()}?`, [
-      'A short definition only.',
-      'A definition with an example and justification.',
-      'A list of unrelated facts.',
-      'A vague statement about the topic.',
-    ], 1, `The strongest answer includes a definition, a relevant example, and a justification, which matches what examiners expect from a course-based response.`) +
-    buildMcqQuestionBlock(`What is the most important benefit of using ${topic.toLowerCase()} correctly?`, [
-      'It helps solve the specific task accurately.',
-      'It makes the answer longer.',
-      'It sounds more impressive.',
-      'It avoids all errors automatically.',
-    ], 0, `The correct benefit is that the concept helps solve the task accurately; the other choices confuse length, style, and certainty with actual effectiveness.`) +
-    buildMcqQuestionBlock(`How should you present ${topic.toLowerCase()} in an exam answer?`, [
-      'With a clear explanation of why it is used.',
-      'With only a definition and no example.',
-      'By copying a textbook sentence.',
-      'By writing a very short phrase.',
-    ], 0, `A strong exam answer explains the concept and why it is used, while the others lack explanation, originality, or sufficient context.`) +
-    buildMcqQuestionBlock(`Which phrase best avoids a common mistake when applying ${topic.toLowerCase()}?`, [
-      'Use the concept with an example and reasoned justification.',
-      'State the concept quickly and stop.',
-      'Repeat the question as the answer.',
-      'Assume the reader already understands it.',
-    ], 0, `This choice avoids the common mistake of giving a shallow response by insisting on example and justification.`) +
-    buildMcqQuestionBlock(`When comparing ${topic.toLowerCase()} to a related idea, you should:`, [
-      'Explain both clearly and note the key difference.',
-      'Choose one and ignore the other.',
-      'Use both interchangeably without distinction.',
-      'Avoid the comparison altogether.',
-    ], 0, `The correct strategy is to explain both ideas clearly and identify their difference, which demonstrates understanding and prevents confusion.`) +
-    buildMcqQuestionBlock(`A strong revision strategy for ${topic.toLowerCase()} is to:`, [
-      'Rewrite the idea in your own words and practise examples.',
-      'Memorise the textbook sentence exactly.',
-      'Skip it if it feels difficult.',
-      'Only read the headings and not the details.',
-    ], 0, `The best revision strategy is active recall and application, not passive memorisation or avoidance.`) +
-    buildMcqQuestionBlock(`In a group discussion, the most useful way to review ${topic.toLowerCase()} is to:`, [
-      'Share one example, compare reasoning, and clarify differences.',
-      'Agree quickly without discussing details.',
-      'Focus only on the hardest parts.',
-      'Tell others the answer is obvious.',
-    ], 0, `Sharing examples and comparing reasoning helps the whole group understand the concept deeply and catch misunderstandings.`) +
-    buildMcqQuestionBlock(`Which statement shows the best use of ${topic.toLowerCase()} in a practical problem?`, [
-      'Identify the requirement, apply the concept, and explain why it solves the task.',
-      'Describe the concept without linking it to the problem.',
-      'State an unrelated fact and move on.',
-      'Write the question again as the answer.',
-    ], 0, `The best use links the concept directly to the requirement and explains the reason, which is what exam-quality answers need.`) +
-    buildMcqQuestionBlock(`Why should you include a short evaluation when explaining ${topic.toLowerCase()}?`, [
-      'It shows awareness of strengths, limits, and real application.',
-      'It makes the answer look more complex.',
-      'It fills space in the answer.',
-      'It proves the topic is always perfect.',
-    ], 0, `A short evaluation shows higher-order thinking by acknowledging strengths and limits, rather than adding complexity or filler.`) +
-    buildMcqQuestionBlock(`Which revision note is most useful for remembering ${topic.toLowerCase()}?`, [
-      'A concise summary plus one practical example.',
-      'A long, unfocused paragraph.',
-      'A list of unrelated terms.',
-      'A sentence with no application.',
-    ], 0, `A concise summary with an example is the most useful because it combines concept understanding with application.`) +
-    buildMcqQuestionBlock(`When an exam question asks for ${topic.toLowerCase()} and an example, your best response is:`, [
-      'Define the concept and give a specific, relevant example.',
-      'Give a generic statement and no example.',
-      'Write only the example without the definition.',
-      'Answer with an unrelated concept.',
-    ], 0, `The best response includes both a definition and a relevant example, matching the question requirements fully.`) +
-    buildMcqQuestionBlock(`What makes an answer about ${topic.toLowerCase()} stand out to markers?`, [
-      'Clear structure, correct reasoning, and practical application.',
-      'Long sentences and complex language.',
-      'Different terminology from the course.',
-      'A short answer with no detail.',
-    ], 0, `Markers value clarity, reasoning, and application over length or complexity, so this is the strongest choice.`) +
-    buildSection('Study tips', buildList([
-      'Review your reasoning after each question.',
-      'Compare your answer to the course definition.',
-      'Use the explanations to correct any misunderstandings.',
+  return buildDataUrl(`${seed.code} Practice Check: ${topic}`,
+    buildSection('Before you begin', buildParagraph(`This short check tests your study process for ${topic.toLowerCase()}, not subject facts. For a real knowledge quiz, use approved course questions or ask your lecturer for practice items.`)) +
+    buildMcqQuestionBlock(`Where should you verify the meaning and requirements of ${topic.toLowerCase()}?`, [
+      'The official course outline, lecture notes, or assigned reading.',
+      'An unattributed search result.',
+      'A generated study prompt alone.',
+      'A classmate’s memory without checking a source.',
+    ], 0, 'Course-approved materials are the authority for the course definition and assessment expectations.') +
+    buildMcqQuestionBlock(`What is a useful first step when revising ${topic.toLowerCase()}?`, [
+      'Try to explain the idea from memory, then check it against the course source.',
+      'Reread without testing recall.',
+      'Memorize a generated answer without checking it.',
+      'Skip any part that feels difficult.',
+    ], 0, 'Retrieval followed by checking helps expose gaps while keeping the approved source as the reference.') +
+    buildMcqQuestionBlock(`How can you practise applying ${topic.toLowerCase()}?`, [
+      'Complete a course or textbook example and explain each step.',
+      'Copy an answer without explaining it.',
+      'Choose an unrelated example.',
+      'Assume a correct result without checking the reasoning.',
+    ], 0, 'A relevant example with visible reasoning lets you check both application and understanding.') +
+    buildMcqQuestionBlock(`If an online resource disagrees with your course materials about ${topic.toLowerCase()}, what should you do?`, [
+      'Check the source, course context, and lecturer guidance before relying on it.',
+      'Assume the online result is always correct.',
+      'Use whichever answer is shorter.',
+      'Ignore the difference.',
+    ], 0, 'External search results are not automatically vetted or aligned to your course.') +
+    buildSection('Subject knowledge self-check', buildList([
+      `Write the course-approved definition of ${topic} and record its source.`,
+      `Create one question about ${topic} that requires explanation or application, then answer it using class material.`,
+      'Ask a lecturer or study group to review any answer you cannot verify.',
     ])) +
-    buildFooter(`This MCQ resource is designed to feel like a high-quality study pack for ${seed.code}.`),
+    buildFooter('StudyLink-generated study-skills check, not an official subject quiz or assessment.'),
   );
 }
 
 function buildPaperContent(seed: CourseSeed, topic: string) {
-  return buildDataUrl(`${seed.code} Past Paper: ${topic}`,
-    buildSection('Topic overview', buildParagraph(`This past paper resource is arranged by topic and subtopic so students can see how ${topic.toLowerCase()} should be explained in a structured written response. It includes concept guidance, practical examples, and exam-ready question prompts.`)) +
+  return buildDataUrl(`${seed.code} Practice Prompts: ${topic}`,
+    buildSection('Practice prompts', buildParagraph(`These StudyLink-generated prompts are not past-paper questions. Use them to practise structuring an answer about ${topic.toLowerCase()}, then verify subject details with your course materials.`)) +
     buildSection('Subtopic roadmap', buildList([
       `Subtopic A: What ${topic.toLowerCase()} means in ${seed.title}.`,
       `Subtopic B: How to apply it in a practical task.`,
@@ -404,18 +352,17 @@ function buildPaperContent(seed: CourseSeed, topic: string) {
       'Include one real or course-related example for each main point.',
       'Write a short conclusion that restates the best choice and why it works.',
     ])) +
-    buildFooter(`This past paper guide is designed to make ${topic.toLowerCase()} easy to structure, explain, and evaluate in ${seed.code} exam-style answers.`),
+    buildFooter('Generated practice aid only; no official question, answer key, or marking scheme is provided.'),
   );
 }
 
 function buildGuideContent(seed: CourseSeed) {
   return buildDataUrl(`${seed.code} Group Support Guide`,
-    buildSection('Study workflow', buildParagraph(`This guide describes a complete study workflow for ${seed.title}. It shows how to combine notes, PDF guides, podcasts, videos, and practice resources into one cohesive learning path.`)) +
+    buildSection('Study workflow', buildParagraph(`Use this guide to organize study for ${seed.title}. Start with approved course materials, then use StudyLink prompts to practise recall and application.`)) +
     buildSection('Resource sequence', buildList([
       'Start with notes to understand the core theory.',
       'Use PDFs for structured summaries and examples.',
-      'Listen to podcasts for a conversational review.',
-      'Watch videos to visualise the concepts.',
+      'Use audio or video search results as optional supplements; check the source and course fit.',
       'Practice with MCQs and past paper questions.',
     ])) +
     buildSection('Group tactic', buildParagraph(`In group study, share your summaries, compare answers, and discuss the reasoning behind each approach. This helps turn individual understanding into a shared, problem-solving outcome.`)) +
@@ -426,6 +373,47 @@ function buildGuideContent(seed: CourseSeed) {
     ])) +
     buildFooter(`This guide is designed to make the platform feel like a full solution system for ${seed.code}.`),
   );
+}
+
+function buildCourseLearningPathway(seed: CourseSeed): CatalogResource {
+  const topicSections = seed.topics.map((topic, index) => buildSection(
+    `${index + 1}. ${topic}`,
+    buildParagraph(`Use the official lecture or reading for ${topic} as your source. The activities below help you check understanding; they do not replace course instruction.`)
+      + buildList([
+        `Recall: explain ${topic} in your own words before looking at your notes.`,
+        'Connect: name the course outcome this topic supports and link it to a previous topic.',
+        'Apply: complete a lecturer-provided or textbook example and show the reasoning at each step.',
+        'Check: compare your explanation and result with the official source; write down one unresolved question.',
+      ]),
+  )).join('');
+  const body = buildSection('Course outcomes', buildParagraph('Use your lecturer’s outline to confirm the assessed outcomes. This catalog lists the following goals:') + buildList(seed.objectives))
+    + buildSection('Suggested learning sequence', buildParagraph(`Work through the topics in this order: ${seed.topics.join(' → ')}. For each topic, study the approved materials, retrieve the main idea from memory, practise an example, and check your work.`))
+    + topicSections
+    + buildSection('Weekly practice rhythm', buildList([
+      'Before class: preview the next topic and write one question you want answered.',
+      'After class: summarize the main idea from memory and check it against your notes.',
+      'During the week: complete one course example without looking at the worked solution, then correct it.',
+      'End of week: mix questions from at least two topics and record gaps to discuss with a tutor or group.',
+    ]))
+    + buildSection('Self-check before an assessment', buildList([
+      ...seed.objectives.map((objective) => `Can you demonstrate this outcome: ${objective}?`),
+      'Can you explain why a method or interpretation is appropriate, not just name it?',
+      'Can you support your answer with a relevant example from the course?',
+      'Have you checked terminology, formulas, and assessment expectations against official course materials?',
+    ]))
+    + buildFooter('StudyLink-generated learning pathway based on the course catalog topics and objectives. It is a study aid, not an official syllabus, lecture note, answer key, or past paper.');
+
+  return {
+    id: `${seed.code}-learning-pathway`,
+    courseCode: seed.code,
+    title: `${seed.code}: Topic-by-topic learning pathway`,
+    type: 'Guide',
+    description: 'A practical route through the listed course topics with active-recall, application, and self-check activities.',
+    audience: 'All students · generated study aid',
+    usageNotes: 'Use alongside approved course materials; check all outcomes and assessment requirements with your lecturer.',
+    url: buildDataUrl(`${seed.code} Topic-by-topic learning pathway`, body),
+    isStarterMaterial: true,
+  };
 }
 
 const podcastLinkOverrides: Record<string, string> = {
@@ -468,7 +456,7 @@ function createResources(seed: CourseSeed): CatalogResource[] {
       type: 'Note' as const,
       description: `Structured study notes for ${topic} in ${seed.title}.`,
       audience: `${seed.program} learners`,
-      usageNotes: 'Open the curated external note; use the in-app note as a quick summary.',
+      usageNotes: 'The external link opens search results, not a vetted course document. Use the in-app guide as a study aid and verify against class materials.',
       url: externalUrl,
       fallbackUrl: inApp,
     };
@@ -484,9 +472,9 @@ function createResources(seed: CourseSeed): CatalogResource[] {
       courseCode: seed.code,
       title: `${seed.code} PDF ${index + 1}: ${title}`,
       type: 'PDF' as const,
-      description: `${title} prepared for ${seed.title}.`,
+      description: `Search for supplemental material related to ${title} in ${seed.title}; review the source before relying on it.`,
       audience: 'All enrolled students',
-      usageNotes: 'Open the curated external PDF/resource; the in-app PDF gives a concise guide.',
+      usageNotes: 'The external link opens search results, not an approved course PDF. The in-app guide is generated and should be checked against class materials.',
       url: externalUrl,
       fallbackUrl: inApp,
     };
@@ -500,11 +488,11 @@ function createResources(seed: CourseSeed): CatalogResource[] {
     return {
       id: `${seed.code}-podcast-${index + 1}`,
       courseCode: seed.code,
-      title: `${seed.code} Podcast ${index + 1}: ${topic}`,
+      title: `${seed.code} Audio search ${index + 1}: ${topic}`,
       type: 'Podcast' as const,
-      description: `Audio-style revision guide covering ${topic.toLowerCase()}.`,
+      description: `Search for supplemental audio about ${topic.toLowerCase()}; the in-app companion is a text script, not a recording.`,
       audience: 'Students revising beyond class hours',
-      usageNotes: 'Open the curated external podcast; use the in-app notes for a concise summary.',
+      usageNotes: 'The external link opens search results, not a vetted podcast. The in-app companion is a generated text revision script.',
       duration: '12-18 min',
       url: externalUrl,
       fallbackUrl: inApp,
@@ -519,11 +507,11 @@ function createResources(seed: CourseSeed): CatalogResource[] {
     return {
       id: `${seed.code}-video-${index + 1}`,
       courseCode: seed.code,
-      title: `${seed.code} Video Guide ${index + 1}: ${topic}`,
+      title: `${seed.code} Video search ${index + 1}: ${topic}`,
       type: 'Video' as const,
-      description: `Visual explanation pack for ${topic.toLowerCase()}.`,
+      description: `Search for supplemental videos about ${topic.toLowerCase()}; the in-app companion is a text walkthrough.`,
       audience: 'Visual learners',
-      usageNotes: 'Open the curated external video/search; use the in-app guide for a concise walkthrough.',
+      usageNotes: 'The external link opens video search results, not a vetted lesson. Check the creator and compare the content with your syllabus.',
       duration: '8-14 min',
       url: externalUrl,
       fallbackUrl: inApp,
@@ -538,11 +526,11 @@ function createResources(seed: CourseSeed): CatalogResource[] {
     return {
       id: `${seed.code}-mcq-${index + 1}`,
       courseCode: seed.code,
-      title: `${seed.code} MCQ Drill ${index + 1}: ${topic}`,
+      title: `${seed.code} Study-method Practice Check ${index + 1}: ${topic}`,
       type: 'MCQ' as const,
       description: `Practice questions for ${topic.toLowerCase()} in ${seed.title}.`,
       audience: 'Students preparing for exams',
-      usageNotes: 'Open the curated external MCQ; use the in-app drill for immediate practice and explanations.',
+      usageNotes: 'The external link opens search results. The in-app questions are generated practice prompts, not official assessment questions.',
       url: externalUrl,
       fallbackUrl: inApp,
     };
@@ -556,11 +544,11 @@ function createResources(seed: CourseSeed): CatalogResource[] {
     return {
       id: `${seed.code}-paper-${index + 1}`,
       courseCode: seed.code,
-      title: `${seed.code} Past Paper ${index + 1}: ${topic}`,
+      title: `${seed.code} Exam Practice Prompts ${index + 1}: ${topic}`,
       type: 'Past Paper' as const,
       description: `Exam-style practice paper focused on ${topic.toLowerCase()}.`,
       audience: 'Revision groups and independent learners',
-      usageNotes: 'Open the curated external past paper; use the in-app past paper for quick practice.',
+      usageNotes: 'The external link opens search results, not an official past paper. The in-app prompts are generated practice, not an exam or marking scheme.',
       url: externalUrl,
       fallbackUrl: inApp,
     };
@@ -585,7 +573,8 @@ function createResources(seed: CourseSeed): CatalogResource[] {
     ...mcqResources,
     ...paperResources,
     guideResource,
-  ];
+    buildCourseLearningPathway(seed),
+  ].map((resource) => ({ ...resource, isStarterMaterial: true }));
 }
 
 const courseSeeds: CourseSeed[] = [
@@ -811,10 +800,132 @@ const courseSeeds: CourseSeed[] = [
   },
 ];
 
+export type CourseTopicLesson = {
+  summary: string;
+  keyIdeas: string[];
+  practice: string;
+  selfCheck: string[];
+};
+
+const courseTopicLessons: Record<string, CourseTopicLesson[]> = {
+  APT3060: [
+    { summary: 'Mobile applications are commonly separated into interface, state, domain logic, and data responsibilities. Android components have lifecycles, so screens must not assume they remain active indefinitely.', keyIdeas: ['Keep UI rendering separate from data access.', 'Use lifecycle-aware state holders so configuration changes do not discard screen state.', 'Keep long-running work out of Activity and Fragment callbacks.'], practice: 'Sketch a screen that loads a list: show the UI, state holder, repository, and data source, then trace loading, success, and error states.', selfCheck: ['What work should not live directly in an Activity?', 'How would the screen recover after rotation?'] },
+    { summary: 'State is the data that determines what the interface displays. Predictable state flow makes mobile screens easier to test and prevents UI and stored data from drifting apart.', keyIdeas: ['Distinguish temporary UI state from durable application data.', 'Prefer one clear source of truth for each value.', 'Represent loading, empty, success, and failure states explicitly.'], practice: 'Model a sign-in screen with idle, submitting, validation-error, and success states; draw which event moves the screen between them.', selfCheck: ['Which values should survive a screen recreation?', 'How do explicit states prevent contradictory UI?'] },
+    { summary: 'API integration connects the mobile client to a remote service using requests and responses. A reliable client handles transport failures, status codes, serialization, and slow or interrupted networks.', keyIdeas: ['Use the documented HTTP method, route, and request shape.', 'Parse and validate responses instead of assuming every request succeeds.', 'Show retryable errors and avoid duplicate submissions.'], practice: 'Trace a course-list request from user action to loading indicator, HTTP response, parsed data, and visible error if the server is unreachable.', selfCheck: ['What is the difference between a network error and an HTTP error?', 'How should a client respond to a timeout?'] },
+    { summary: 'Room provides a structured local persistence layer over SQLite. Entities describe stored rows, DAOs describe queries, and a database class brings those pieces together.', keyIdeas: ['Use entities for persisted records and DAOs for explicit queries.', 'Use migrations when a schema changes so existing data is not silently lost.', 'Choose whether local data is a cache, offline source, or authoritative store.'], practice: 'Design a small notes table with an ID, course code, title, and body; write down the query needed to list notes for one course.', selfCheck: ['Why is destructive migration risky?', 'How would you keep a cached record in sync with a server?'] },
+    { summary: 'Mobile testing checks behavior at different layers. Unit tests cover isolated logic, UI tests exercise interaction, and device testing reveals lifecycle, network, and compatibility issues.', keyIdeas: ['Test state transitions and boundary conditions, not only the happy path.', 'Use deterministic fakes for repositories and remote responses.', 'Reproduce rotation, process recreation, offline use, and accessibility behavior.'], practice: 'Create a test matrix for a screen that loads remote data and saves a favorite locally: include success, empty, offline, and repeated-tap cases.', selfCheck: ['Which test is fastest for a formatting function?', 'What should be tested on a real device or emulator?'] },
+  ],
+  APT3025: [
+    { summary: 'Regression estimates a numeric target from input features. A fitted relationship describes the training data, but its usefulness must be judged on data it did not learn from.', keyIdeas: ['Separate predictors from the numeric target.', 'A lower training error alone does not prove generalization.', 'Inspect residuals and compare with a simple baseline.'], practice: 'For a house-price example, identify a target and plausible features, then explain one reason a learned relationship may fail on a new neighborhood.', selfCheck: ['When is regression appropriate?', 'Why evaluate on held-out data?'] },
+    { summary: 'Classification assigns examples to categories. The decision threshold and class balance affect which errors occur, so accuracy alone can hide important failures.', keyIdeas: ['Define labels and the positive class before interpreting metrics.', 'A confusion matrix separates true and false positives and negatives.', 'Choose thresholds according to the consequences of errors.'], practice: 'For a screening classifier, describe the cost of a false negative versus a false positive and choose which metric deserves close attention.', selfCheck: ['What does recall measure?', 'Why can accuracy mislead with rare classes?'] },
+    { summary: 'Model evaluation estimates how well a model will perform on unseen examples. The evaluation design must avoid using test information during training or model selection.', keyIdeas: ['Keep a final test set separate from model tuning.', 'Use cross-validation when data is limited and comparisons are needed.', 'Select metrics that match the task and error costs.'], practice: 'Compare two classifiers using a confusion matrix and explain which one you would choose for an imbalanced task.', selfCheck: ['What is data leakage?', 'Why should the test set not guide repeated tuning?'] },
+    { summary: 'Feature engineering transforms raw inputs into useful representations for a model. Transformations should be justified by the data and applied consistently at training and prediction time.', keyIdeas: ['Inspect missing values, units, categories, and leakage risks.', 'Fit scaling or encoding on training data only.', 'Use domain knowledge while documenting assumptions.'], practice: 'Plan preprocessing for a dataset with numeric measurements and a category column; specify how each transformation is fitted and reused.', selfCheck: ['How can preprocessing leak test data?', 'Why retain a repeatable transformation pipeline?'] },
+    { summary: 'Bias and variance describe different sources of generalization error. A model that is too simple can miss structure; one that is too flexible can fit noise in its training sample.', keyIdeas: ['Compare training and validation performance together.', 'Use regularization or simpler models to reduce overfitting.', 'More features or complexity do not automatically improve predictions.'], practice: 'A model has very low training error and much higher validation error. Diagnose the likely issue and propose two checks or remedies.', selfCheck: ['What pattern suggests underfitting?', 'What pattern suggests overfitting?'] },
+  ],
+  CS201: [
+    { summary: 'Arrays store elements in indexed positions with constant-time access by index, while linked lists connect nodes and typically require traversal to reach a position.', keyIdeas: ['Array access is direct; middle insertions can require shifting.', 'Linked-list insertion can be efficient when the node position is already known.', 'Choose based on the operations and memory behavior required.'], practice: 'Compare an array and linked list for a workload that reads arbitrary indexes often but rarely inserts in the middle.', selfCheck: ['Which structure gives direct indexed access?', 'What work may an array insertion require?'] },
+    { summary: 'Stacks use last-in, first-out ordering; queues use first-in, first-out ordering. Both restrict access to support predictable processing patterns.', keyIdeas: ['A stack commonly supports push, pop, and peek.', 'A queue commonly supports enqueue and dequeue.', 'Call stacks, undo histories, and task scheduling illustrate different use cases.'], practice: 'Choose a stack or queue for browser backtracking and for processing jobs in arrival order; justify each choice.', selfCheck: ['Which item leaves a stack first?', 'Which item leaves a queue first?'] },
+    { summary: 'Trees represent hierarchical relationships; graphs represent general relationships between vertices and edges. Traversal algorithms systematically visit connected elements.', keyIdeas: ['A tree is connected and acyclic; a graph may contain cycles.', 'Breadth-first search explores by distance layers.', 'Depth-first search follows a path before backtracking; track visited nodes in cyclic graphs.'], practice: 'Draw a small prerequisite network as a graph and outline how BFS and DFS would visit it from one course.', selfCheck: ['Why does graph traversal track visited vertices?', 'Which traversal naturally finds unweighted shortest-path distance?'] },
+    { summary: 'Sorting algorithms arrange values according to an ordering. Their time, memory, stability, and input assumptions affect which algorithm is appropriate.', keyIdeas: ['Trace comparisons and swaps on a small input.', 'Distinguish best, average, and worst-case behavior.', 'Stable sorting preserves the relative order of equal-key items.'], practice: 'Trace insertion sort on five values and count comparisons; explain why an already sorted input behaves differently from reverse order.', selfCheck: ['What does stability mean?', 'Why analyze more than one input arrangement?'] },
+    { summary: 'Algorithm analysis estimates how time or space grows as input size grows. Big-O describes an asymptotic upper-growth class, not an exact runtime.', keyIdeas: ['Count dominant operations as input size increases.', 'Drop constant factors and lower-order terms for asymptotic comparison.', 'Nested loops, recursion, and input-dependent branches affect growth.'], practice: 'For a loop over n items containing a second loop over n items, count the approximate inner operations and state the growth class.', selfCheck: ['Why are constants omitted in Big-O?', 'What makes two nested n-length loops quadratic?'] },
+  ],
+  BUS101: [
+    { summary: 'The business environment includes internal capabilities and external forces that influence decisions. Analysis helps an organization identify risks, constraints, and opportunities.', keyIdeas: ['Separate internal strengths and weaknesses from external opportunities and threats.', 'Consider customers, competitors, regulation, technology, and economic conditions.', 'Use evidence and time context rather than treating a framework as a prediction.'], practice: 'For a small campus café, identify one external opportunity and one threat and state what evidence you would collect.', selfCheck: ['Which factors are external to the firm?', 'Why should an environmental claim be supported with evidence?'] },
+    { summary: 'Entrepreneurship identifies a customer problem and organizes resources to test and deliver a value proposition. A business idea is a hypothesis until customer evidence supports it.', keyIdeas: ['Define the customer and problem before selecting a solution.', 'Test assumptions with low-cost evidence and feedback.', 'Consider revenue, costs, operations, and ethical impact together.'], practice: 'Describe a student service idea as a customer, problem, proposed value, and one small test that could disprove your assumption.', selfCheck: ['What assumption should be tested first?', 'How does customer evidence improve an idea?'] },
+    { summary: 'Management coordinates people and resources to achieve organizational goals. Planning, organizing, leading, and controlling are connected functions rather than isolated tasks.', keyIdeas: ['Planning sets objectives and routes to them.', 'Organizing assigns responsibilities and resources.', 'Leading supports people; controlling compares results with targets and prompts action.'], practice: 'A team misses a delivery deadline: explain one useful management action in each of the four functions.', selfCheck: ['How does control feed back into planning?', 'What is the difference between organizing and leading?'] },
+    { summary: 'Marketing studies customer needs and creates, communicates, and delivers value. Segmentation and positioning help tailor an offer to a defined audience.', keyIdeas: ['Identify a specific target segment and its needs.', 'Align product, price, place, and promotion with the value proposition.', 'Use customer feedback and outcomes to revise the approach.'], practice: 'Choose a student audience for a low-cost tutoring service and propose one aligned choice for each element of the marketing mix.', selfCheck: ['Why is a target segment important?', 'How can price affect perceived value?'] },
+    { summary: 'Operations design the processes that turn inputs into products or services. Quality, capacity, inventory, workflow, and customer demand constrain operational choices.', keyIdeas: ['Map the process from input to customer outcome.', 'Identify bottlenecks and sources of delay or rework.', 'Balance efficiency with quality, safety, and service needs.'], practice: 'Map a busy café order from arrival to handoff, identify a bottleneck, and suggest a measurable improvement.', selfCheck: ['What is a bottleneck?', 'Which measure would show whether the change helped?'] },
+  ],
+  ACC210: [
+    { summary: 'Double-entry bookkeeping records each transaction with equal total debits and credits. The accounts affected depend on the transaction and the accounting rules used in the course.', keyIdeas: ['Identify accounts and classify each account type first.', 'Apply debit and credit rules consistently.', 'Check that total debits equal total credits; this does not guarantee every entry is correct.'], practice: 'A business buys equipment for cash. Identify the two accounts affected and explain why the entry has equal debit and credit amounts.', selfCheck: ['What does the equality of debits and credits check?', 'Can balanced entries still contain a classification error?'] },
+    { summary: 'A ledger groups transactions by account so that balances and movements can be reviewed. Posting transfers journal entries into the relevant account records.', keyIdeas: ['Use the journal as the chronological record and ledger as the account-centered record.', 'Post each side of the entry to the correct account.', 'Reconcile the account balance to supporting records when appropriate.'], practice: 'Trace one credit sale from the journal into the cash/receivables and revenue accounts; state which balance changes and why.', selfCheck: ['What does a ledger organize?', 'Why must each journal side be posted?'] },
+    { summary: 'A trial balance lists ledger balances at a point in time and checks whether debit totals equal credit totals. It is a useful arithmetic check, not proof that all errors are absent.', keyIdeas: ['Bring forward each ledger balance with its debit or credit side.', 'Compare total debits and credits.', 'Errors of omission, classification, or compensating amounts may still leave totals equal.'], practice: 'A trial balance is out by 120. List systematic checks you would make before proposing an adjustment.', selfCheck: ['What does a trial balance detect?', 'Name one error it may not detect.'] },
+    { summary: 'An income statement reports revenues and expenses over a period to show financial performance. Recognition and classification should follow the accounting rules taught in the course.', keyIdeas: ['Distinguish income earned from cash received.', 'Match expenses to the appropriate reporting period as required.', 'Interpret profit with context; it is not the same as cash flow.'], practice: 'Explain why a service completed on credit may affect revenue before cash is collected, subject to the course accounting basis.', selfCheck: ['What period does an income statement cover?', 'Why is profit not identical to cash?'] },
+    { summary: 'A balance sheet, or statement of financial position, reports assets, liabilities, and equity at a specific date. The accounting equation links these categories.', keyIdeas: ['Assets are resources controlled; liabilities are obligations; equity is the residual interest.', 'Check that assets equal liabilities plus equity.', 'Classify current and non-current items using the course rules.'], practice: 'Classify cash, a bank loan due next year, and owner capital; then explain how they relate to the accounting equation.', selfCheck: ['What is the accounting equation?', 'How does a transaction affect the statement date?'] },
+  ],
+  PHR220: [
+    { summary: 'Pharmacokinetics describes how the body absorbs, distributes, metabolizes, and eliminates a medicine. These processes influence concentration over time and vary with patient and drug factors.', keyIdeas: ['Absorption and bioavailability affect how much reaches circulation.', 'Distribution depends on factors such as tissue perfusion and binding.', 'Metabolism and elimination affect duration; use course sources for specific drugs.'], practice: 'Using a medicine example from your course, trace ADME and identify one patient factor that could change exposure. Do not use this exercise to make treatment decisions.', selfCheck: ['What does ADME stand for?', 'Why must a drug-specific claim be checked against an approved reference?'] },
+    { summary: 'Pharmacodynamics concerns the effects of a drug on the body and the relationship between concentration and response. Receptor interactions are one common mechanism, but not the only one.', keyIdeas: ['Distinguish mechanism of action from pharmacokinetic movement.', 'Relate receptor activity to a response using course-defined terms.', 'A response may vary with dose, tissue, and patient factors.'], practice: 'Compare two drug mechanisms studied in class and describe how each leads to a different physiological response; verify the details in an approved reference.', selfCheck: ['How is pharmacodynamics different from pharmacokinetics?', 'Why does mechanism not alone determine clinical choice?'] },
+    { summary: 'Drug classification groups medicines by properties such as therapeutic use, mechanism, or chemical family. A class label supports learning but does not replace checking a medicine’s specific profile.', keyIdeas: ['State the classification system your course is using.', 'Compare class members for shared and distinguishing features.', 'Confirm indications, contraindications, and interactions in an approved current reference.'], practice: 'Select two medicines from one class in your course and build a comparison table of class, mechanism, use, and cautions from approved references.', selfCheck: ['What can a class membership tell you?', 'Why can’t class membership replace checking the individual drug?'] },
+    { summary: 'Dosage concepts include the prescribed amount, route, timing, and patient-specific considerations. This section is for academic study only; real dosing must follow a qualified clinician and authoritative current references.', keyIdeas: ['Check units, concentration, route, and calculation assumptions carefully.', 'Distinguish a dose from a dosing interval or total daily amount.', 'Never infer or apply a patient dose from a generated study guide.'], practice: 'For a classroom calculation only, list the units and conversion steps required by a lecturer-provided problem; ask a qualified instructor to verify your method.', selfCheck: ['Which source governs a real patient dose?', 'How can unit checks reveal a calculation error?'] },
+    { summary: 'Adverse effects are unwanted responses associated with medicine use. Their likelihood and seriousness depend on the medicine, patient, dose, and context, so course learning must be checked against current authoritative sources.', keyIdeas: ['Distinguish an adverse effect from an allergy or treatment failure using course definitions.', 'Consider severity, timing, and patient factors in an academic case.', 'Do not diagnose or recommend changes; escalate real concerns to a qualified professional.'], practice: 'Use an assigned case to categorize the reported event using your course framework, then cite the approved drug reference used.', selfCheck: ['Why are current references important?', 'What should a student do if the case reflects a real patient concern?'] },
+  ],
+  NUR230: [
+    { summary: 'Assessment gathers subjective and objective information to understand a person’s current condition. Findings should be accurate, relevant, and interpreted within the limits of the student’s role and local protocols.', keyIdeas: ['Separate what the patient reports from what is observed or measured.', 'Prioritize immediate safety concerns and changes from baseline.', 'Validate unexpected findings and escalate according to clinical policy.'], practice: 'For a simulated adult-care case, organize the given findings into subjective, objective, priority, and follow-up data without inventing missing observations.', selfCheck: ['What is subjective data?', 'How should an unexpected safety concern be escalated in your placement?'] },
+    { summary: 'Care planning links assessed needs to patient-centered goals, interventions, and evaluation. A useful plan is specific, evidence-informed, and revised when the patient’s response changes.', keyIdeas: ['Prioritize needs based on assessment and safety.', 'Write measurable goals with a time frame.', 'Connect each intervention to a rationale and evaluate the outcome.'], practice: 'Using a lecturer-provided case, draft one measurable goal and a matching intervention; cite the course source or policy supporting it.', selfCheck: ['How can a goal be measured?', 'What should prompt a care plan review?'] },
+    { summary: 'Common adult conditions are studied through mechanisms, signs and symptoms, assessment findings, and care priorities. This course guide is educational and cannot support diagnosis or treatment of an actual person.', keyIdeas: ['Use the condition-specific course outline and current clinical references.', 'Connect pathophysiology to expected findings rather than memorizing lists alone.', 'Consider comorbidities and individual context in supervised academic cases.'], practice: 'For one condition from class, draw a chain from underlying process to expected findings and list which details require confirmation from an assigned source.', selfCheck: ['How does pathophysiology explain a finding?', 'What should you do with a real patient concern?'] },
+    { summary: 'Interventions are actions selected to meet identified goals and should be appropriate to the patient, evidence, scope, and local policy. Evaluation checks whether the expected outcome occurred.', keyIdeas: ['Link intervention to an assessed need and measurable goal.', 'Use evidence and authorized protocols.', 'Monitor response and report deterioration promptly.'], practice: 'Compare two interventions proposed in a supervised case; justify which aligns with the stated goal and what response should be monitored.', selfCheck: ['What assessment supports this intervention?', 'How would you evaluate its effect?'] },
+    { summary: 'Clinical documentation creates a clear, timely record of assessment, decisions, actions, and response. Records should be factual, respectful, secure, and consistent with local requirements.', keyIdeas: ['Document observed facts and patient-reported information accurately.', 'Record timing and relevant follow-up.', 'Protect confidentiality and follow facility policy for corrections and access.'], practice: 'Rewrite a vague simulated note as a concise factual entry, preserving only information actually provided in the case.', selfCheck: ['Why avoid assumptions in a record?', 'Which local documentation rules must students follow?'] },
+  ],
+  ENG201: [
+    { summary: 'An academic essay makes a focused claim and develops it through an organized introduction, body, and conclusion. Structure should help the reader follow how evidence supports the argument.', keyIdeas: ['Answer the exact task and define the scope.', 'Give each paragraph one main claim that advances the thesis.', 'Use the conclusion to synthesize rather than introduce new evidence.'], practice: 'Turn an assignment prompt into a one-sentence thesis and a three-part outline; check that each section answers the task.', selfCheck: ['What makes a thesis arguable and focused?', 'How does each body paragraph support it?'] },
+    { summary: 'Paragraph unity means that sentences in a paragraph work together to develop one controlling idea. Topic sentences, evidence, explanation, and links create a coherent unit.', keyIdeas: ['Start with a clear point relevant to the thesis.', 'Introduce and explain evidence rather than dropping in quotations.', 'Remove sentences that do not support the paragraph’s main point.'], practice: 'Highlight the claim, evidence, and explanation in one draft paragraph; move or revise any sentence that does not support its claim.', selfCheck: ['What role does explanation play after evidence?', 'How can you spot a paragraph that has lost unity?'] },
+    { summary: 'Research use involves finding relevant sources, evaluating their credibility and fit, and integrating them to support a claim. A source should be represented accurately and acknowledged.', keyIdeas: ['Check author, publication context, date, evidence, and relevance.', 'Paraphrase ideas faithfully and cite them according to course requirements.', 'Use sources to support your reasoning rather than replace it.'], practice: 'Choose one source from an assignment bibliography; record its claim, evidence, limitation, and the paragraph where it could support your argument.', selfCheck: ['What makes a source relevant to a specific claim?', 'Why does paraphrase still require citation?'] },
+    { summary: 'Referencing identifies borrowed ideas and lets readers locate the sources. The required style is determined by the course or institution, and different styles have different rules.', keyIdeas: ['Track bibliographic details when you first use a source.', 'Match in-text citations and reference-list entries.', 'Follow the assigned style guide for punctuation, ordering, and source types.'], practice: 'Take one source used in class and format its citation using the official style guide your instructor specified; compare each field with the source record.', selfCheck: ['Which style guide should you follow?', 'How do in-text citations relate to the reference list?'] },
+    { summary: 'Editing revises meaning and organization; proofreading checks surface errors after larger changes are complete. Separating the passes makes review more deliberate.', keyIdeas: ['Revise argument, evidence, paragraph order, and clarity first.', 'Proofread grammar, spelling, citations, and formatting in a later pass.', 'Read a final version against the assignment requirements.'], practice: 'Review a draft once for argument and evidence, then separately for sentence-level and citation errors; record the changes made in each pass.', selfCheck: ['Why edit structure before proofreading?', 'What checklist can confirm submission requirements?'] },
+  ],
+  PSY210: [
+    { summary: 'Childhood development describes changes in physical, cognitive, emotional, and social domains. Developmental patterns are influenced by interacting biological, relational, and cultural contexts.', keyIdeas: ['Separate domains for analysis while recognizing they interact.', 'Use age ranges as broad patterns, not rigid predictions for every child.', 'Support claims with the course’s assigned evidence and framework.'], practice: 'Analyze a classroom scenario by identifying one observation in two developmental domains and one contextual factor that may shape them.', selfCheck: ['Why are stages not exact predictions for every individual?', 'How can context affect an observation?'] },
+    { summary: 'Adolescence involves developmental change alongside social, cultural, and individual variation. Theories help interpret patterns but should not be treated as a complete description of every young person.', keyIdeas: ['Consider identity, relationships, cognition, and context together.', 'Distinguish a theoretical account from an observed individual.', 'Avoid treating cultural assumptions as universal evidence.'], practice: 'Compare two theoretical explanations from your course for an adolescent behavior and state what evidence would help distinguish them.', selfCheck: ['What is a limitation of applying one theory universally?', 'How can context change interpretation?'] },
+    { summary: 'Adulthood includes transitions and continued development rather than a single fixed endpoint. Roles, health, relationships, and social conditions shape trajectories across adult life.', keyIdeas: ['Avoid assuming one universal adult pathway.', 'Distinguish age-related patterns from cohort and context effects.', 'Use evidence and the course framework when comparing stages.'], practice: 'Map a hypothetical adult transition across personal, relational, and social factors; label which claims are theory-based and which need evidence.', selfCheck: ['How can context shape adult development?', 'Why distinguish age and cohort effects?'] },
+    { summary: 'Developmental theories offer structured explanations of change and continuity. Compare theories by their assumptions, mechanisms, evidence, and limits rather than memorizing names alone.', keyIdeas: ['State what a theory treats as the main driver of development.', 'Compare concepts at the same developmental question or level.', 'Note evidence and limitations for the context being discussed.'], practice: 'Build a comparison table for two theorists from your syllabus: assumptions, key concepts, view of change, evidence, and limitation.', selfCheck: ['What is a useful basis for comparing theorists?', 'Why discuss a theory’s limitations?'] },
+    { summary: 'Social development concerns how relationships, norms, institutions, and culture shape interaction and social understanding. Influence can be reciprocal: people also affect their social environments.', keyIdeas: ['Consider family, peers, school, community, and media contexts.', 'Distinguish individual behavior from the social conditions around it.', 'Avoid reducing complex outcomes to one influence without evidence.'], practice: 'For a course case, draw a social-context map and explain two possible influences while identifying what information is missing.', selfCheck: ['How can social contexts interact?', 'What evidence would support a causal claim?'] },
+  ],
+  LAW110: [
+    { summary: 'Sources of law identify where legal rules and authority come from in a particular jurisdiction, such as a constitution, legislation, precedent, or other recognized sources. The hierarchy and operation vary by jurisdiction.', keyIdeas: ['Identify the jurisdiction and applicable course framework first.', 'Distinguish primary legal authority from commentary about the law.', 'Cite the exact legal source and verify it is current.'], practice: 'For a hypothetical legal question from class, list which sources you would consult and explain why each may be relevant; do not assume rules across jurisdictions match.', selfCheck: ['Why must the jurisdiction be specified?', 'How does primary authority differ from commentary?'] },
+    { summary: 'Separation of powers allocates public functions among institutions and may include checks that limit concentrated authority. The structure differs across constitutional systems.', keyIdeas: ['Identify the institutions and functions defined by the relevant constitution.', 'Explain both allocation and checks, not just list branches.', 'Use jurisdiction-specific constitutional text and cases assigned in class.'], practice: 'Map one hypothetical government action to the relevant institutions and identify which constitutional check your course materials recognize.', selfCheck: ['What problem is separation intended to address?', 'Why can institutional arrangements differ by country?'] },
+    { summary: 'A bill of rights sets out protections recognized within a constitutional system. The scope, limitations, enforcement, and remedies depend on the applicable constitutional text and case law.', keyIdeas: ['Read the exact right and any limitation clause.', 'Distinguish the right-holder, duty-bearer, and state action where relevant.', 'Use current jurisdiction-specific precedent and course tests.'], practice: 'Use an assigned case to identify the right at issue, the state action, the legal test taught, and the outcome; cite the course source.', selfCheck: ['Can a right have lawful limits?', 'Which source determines the test in this jurisdiction?'] },
+    { summary: 'Judicial review is a process through which courts examine the legality or constitutionality of decisions or laws within their authority. Grounds, standing, procedure, and remedies vary by jurisdiction.', keyIdeas: ['Identify the reviewing court’s legal authority.', 'Separate the review ground from the remedy sought.', 'Apply the test from the relevant statute, constitution, or assigned precedent.'], practice: 'Outline a course case by separating issue, review ground, governing authority, application, and possible remedy.', selfCheck: ['What is being reviewed?', 'Why should grounds and remedies be analyzed separately?'] },
+    { summary: 'Constitutional interpretation uses accepted methods to determine the meaning and application of constitutional text. Courts may consider text, structure, history, precedent, purpose, or other approaches recognized in the jurisdiction.', keyIdeas: ['Start with the exact provision and legal question.', 'Name the interpretive method and authority supporting it.', 'Explain how a different method could affect the result.'], practice: 'Compare two interpretive approaches discussed in class on an assigned provision and support each with course sources.', selfCheck: ['Which interpretive methods does your course recognize?', 'How can the chosen method affect an outcome?'] },
+  ],
+};
+
 const catalogCourses: CatalogCourse[] = courseSeeds.map((seed) => ({
   ...seed,
   resources: createResources(seed),
 }));
+
+export function getCourseTopicLesson(courseCode: string, topic: string): CourseTopicLesson | null {
+  const course = getCatalogCourseByCode(courseCode);
+  const index = course?.topics.findIndex((courseTopic) => courseTopic === topic) ?? -1;
+  if (index < 0) return null;
+  return courseTopicLessons[courseCode.toUpperCase()]?.[index] || null;
+}
+
+function buildGeneratedCourseResources(course: { code?: string; title?: string; description?: string; topics?: string[]; objectives?: string[] }) {
+  const courseCode = String(course.code || 'COURSE');
+  const materials = buildCourseStarterMaterials(course);
+  const typeMap: Record<string, CatalogResourceType> = {
+    Notes: 'Note',
+    'Study guide': 'Guide',
+    'Practice questions': 'MCQ',
+    'Worked-example template': 'Guide',
+    'Study plan': 'Guide',
+    'Group discussion guide': 'Guide',
+    'Audio revision script': 'Guide',
+    'Visual walkthrough': 'Guide',
+    'Exam practice prompts': 'Guide',
+  };
+
+  return materials.map((material, index) => {
+    const body = buildSection('How to use this study aid', buildParagraph(material.description))
+      + buildSection('Study material', buildList(material.body))
+      + buildFooter('StudyLink-generated starter material. It is not official course content; verify subject details with your lecturer and course materials.');
+    const url = buildDataUrl(material.title, body);
+    return {
+      id: `${courseCode}-starter-${index + 1}`,
+      courseCode,
+      title: material.title,
+      type: typeMap[material.type] || 'Guide',
+      description: material.description,
+      audience: 'All students · generated study aid',
+      usageNotes: 'This starter material is generated from course metadata and is not an official lecture note or past paper.',
+      url,
+      fallbackUrl: url,
+      isStarterMaterial: true,
+    };
+  });
+}
 
 export function getAllCatalogCourses() {
   return catalogCourses;
@@ -930,21 +1041,26 @@ export function buildMergedCourses(apiCourses: any[] = []) {
   const catalogCodes = new Set(mergedCatalogCourses.map((course) => course.code.toLowerCase()));
   const extraApiCourses = apiCourses
     .filter((course) => !catalogCodes.has(String(course.code || '').toLowerCase()))
-    .map((course) => ({
-      ...course,
-      school: course.school || course.category || 'General',
-      program: course.program || course.category || 'General Studies',
-      supportFocus: 'Additional academic support within StudyLink.',
-      resourceCount: 0,
-      podcastCount: 0,
-      pdfCount: 0,
-      noteCount: 0,
-    }));
+    .map((course) => {
+      const starterResources = buildGeneratedCourseResources(course);
+      return {
+        ...course,
+        school: course.school || course.category || 'General',
+        program: course.program || course.category || 'General Studies',
+        supportFocus: 'Additional academic support within StudyLink.',
+        resourceCount: starterResources.length,
+        podcastCount: starterResources.filter((resource) => resource.type === 'Podcast').length,
+        pdfCount: starterResources.filter((resource) => resource.type === 'PDF').length,
+        noteCount: starterResources.filter((resource) => resource.type === 'Note').length,
+        resources: starterResources,
+        hasStarterMaterials: true,
+      };
+    });
 
   return [...mergedCatalogCourses, ...extraApiCourses].sort((left, right) => String(left.code).localeCompare(String(right.code)));
 }
 
-export function buildCourseContent(courseLike: { id?: string | number; code?: string; title?: string; category?: string; description?: string; image?: string; level?: string; deliveryMode?: string; enrolledCount?: number; isEnrolled?: boolean; students?: any[]; groups?: any[]; sessions?: any[] } | null) {
+export function buildCourseContent(courseLike: { id?: string | number; code?: string; title?: string; category?: string; description?: string; image?: string; level?: string; deliveryMode?: string; enrolledCount?: number; isEnrolled?: boolean; students?: any[]; groups?: any[]; sessions?: any[]; resources?: Array<Record<string, any>>; topics?: string[]; objectives?: string[] } | null) {
   const catalogCourse = getCatalogCourseByCode(courseLike?.code || '') || getCatalogCourseById(courseLike?.id);
 
   if (!catalogCourse && !courseLike) {
@@ -952,6 +1068,36 @@ export function buildCourseContent(courseLike: { id?: string | number; code?: st
   }
 
   const baseCode = courseLike?.code || catalogCourse?.code || 'COURSE';
+  const courseTitle = courseLike?.title || catalogCourse?.title || 'Course Support Hub';
+  const serverResources = Array.isArray(courseLike?.resources) ? courseLike.resources.map((resource, index) => ({
+    id: String(resource.id || `${baseCode}-server-${index}`),
+    courseCode: String(resource.courseCode || resource.course_code || baseCode),
+    title: String(resource.title || 'Course material'),
+    type: (String(resource.type || resource.resource_type || 'Guide') === 'resource' ? 'Guide' : String(resource.type || resource.resource_type || 'Guide')) as CatalogResourceType,
+    description: String(resource.description || resource.sourceNote || resource.source_note || 'Course material shared for this class.'),
+    audience: String(resource.audience || 'Course students'),
+    usageNotes: String(resource.usageNotes || resource.usage_notes || 'Check this material against your current course outline.'),
+    url: String(resource.url || ''),
+    isStarterMaterial: false,
+  })) : [];
+  const fallbackResources = catalogCourse?.resources || buildGeneratedCourseResources({
+    code: baseCode,
+    title: courseTitle,
+    description: courseLike?.description || '',
+    topics: catalogCourse?.topics || courseLike?.topics || [],
+    objectives: catalogCourse?.objectives || courseLike?.objectives || [],
+  });
+  const courseTopics = catalogCourse?.topics
+    || courseLike?.topics
+    || Array.from(new Set(serverResources.map((resource) => resource.title).filter(Boolean)));
+  const courseObjectives = catalogCourse?.objectives
+    || courseLike?.objectives
+    || ['Use the official course outline and lecturer guidance to confirm the learning outcomes.'];
+  const resourceTitles = new Set(serverResources.map((resource) => resource.title.toLowerCase()));
+  const resources = [
+    ...serverResources,
+    ...fallbackResources.filter((resource) => !resourceTitles.has(resource.title.toLowerCase())),
+  ];
 
   return {
     id: courseLike?.id ?? catalogCourse?.id ?? 0,
@@ -959,7 +1105,7 @@ export function buildCourseContent(courseLike: { id?: string | number; code?: st
     category: courseLike?.category || catalogCourse?.category || 'General',
     school: catalogCourse?.school || 'General',
     program: catalogCourse?.program || courseLike?.category || 'General Studies',
-    title: courseLike?.title || catalogCourse?.title || 'Course Support Hub',
+    title: courseTitle,
     description: courseLike?.description || catalogCourse?.description || 'A study support hub with notes, PDFs, podcasts, and revision guidance.',
     image: courseLike?.image || catalogCourse?.image || '',
     level: courseLike?.level || catalogCourse?.level || 'Year 1',
@@ -970,10 +1116,11 @@ export function buildCourseContent(courseLike: { id?: string | number; code?: st
     groups: courseLike?.groups || [],
     sessions: courseLike?.sessions || [],
     supportFocus: catalogCourse?.supportFocus || 'Peer-based academic support.',
-    topics: catalogCourse?.topics || [],
-    objectives: catalogCourse?.objectives || [],
+    topics: courseTopics.length ? courseTopics : [courseTitle],
+    objectives: courseObjectives,
     aiPrompts: catalogCourse?.aiPrompts || [],
-    resources: catalogCourse?.resources || [],
+    resources,
+    hasStarterMaterials: resources.some((resource) => resource.isStarterMaterial),
   };
 }
 

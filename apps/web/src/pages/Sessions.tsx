@@ -1,8 +1,10 @@
 import { useEffect, useMemo, useState } from 'react';
+import { Link, useSearchParams } from 'react-router-dom';
 import { apiFetch } from '../lib/apiClient';
 import { addNotification } from '../lib/notifications';
 import { Card } from '../components/Card';
 import PageHeader from '../components/PageHeader';
+import WorkspaceTabs from '../components/WorkspaceTabs';
 
 interface Session {
   id: number;
@@ -21,16 +23,23 @@ interface Session {
   prepNotes?: string[];
   attendanceRules?: string[];
   enrolledCount?: number;
+  isEnrolled?: boolean;
 }
 
 function Sessions() {
+  const [searchParams] = useSearchParams();
+  const courseCodeFilter = (searchParams.get('courseCode') || '').trim().toUpperCase();
+  const courseNameFromUrl = searchParams.get('courseName') || '';
+  const createSessionFromCourse = searchParams.get('create') === '1';
   const [sessions, setSessions] = useState<Session[]>([]);
+  const [selectedSessionView, setSelectedSessionView] = useState<'upcoming' | 'my-schedule' | 'past' | 'all'>('upcoming');
   const [groups, setGroups] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
   const [editingSessionId, setEditingSessionId] = useState<number | null>(null);
   const [showSessionForm, setShowSessionForm] = useState(false);
   const [enrollingSessionIds, setEnrollingSessionIds] = useState<number[]>([]);
   const [enrolledSessionIds, setEnrolledSessionIds] = useState<number[]>([]);
+  const [createLinkApplied, setCreateLinkApplied] = useState(false);
   const [sessionForm, setSessionForm] = useState({
     groupId: '',
     title: '',
@@ -48,7 +57,9 @@ function Sessions() {
         apiFetch('/api/sessions').then((response) => response.json()),
         apiFetch('/api/groups').then((response) => response.json()),
       ]);
-      setSessions(sessionsResponse.sessions || []);
+      const loadedSessions = sessionsResponse.sessions || [];
+      setSessions(loadedSessions);
+      setEnrolledSessionIds(loadedSessions.filter((session: Session) => session.isEnrolled).map((session: Session) => session.id));
       setGroups(groupsResponse.groups || []);
     } catch {
       setSessions([]);
@@ -66,10 +77,43 @@ function Sessions() {
     return () => window.clearInterval(refreshTimer);
   }, []);
 
-  const upcomingCount = useMemo(
-    () => sessions.filter((session) => session.status !== 'Completed').length,
-    [sessions],
-  );
+  const isPastSession = (session: Session) => {
+    if (session.status?.toLowerCase() === 'completed') return true;
+    const startsAt = session.startsAt ? new Date(session.startsAt).getTime() : Number.NaN;
+    return Number.isFinite(startsAt) && startsAt < Date.now();
+  };
+  const courseSessions = courseCodeFilter
+    ? sessions.filter((session) => String(session.courseCode || '').toUpperCase() === courseCodeFilter)
+    : sessions;
+  const groupsForCourse = courseCodeFilter
+    ? groups.filter((group) => String(group.courseCode || '').toUpperCase() === courseCodeFilter)
+    : groups;
+  const upcomingSessions = courseSessions.filter((session) => !isPastSession(session));
+  const pastSessions = courseSessions.filter(isPastSession);
+  const mySessions = courseSessions.filter((session) => session.isEnrolled || enrolledSessionIds.includes(session.id));
+  const visibleSessions = selectedSessionView === 'my-schedule'
+    ? mySessions
+    : selectedSessionView === 'past'
+      ? pastSessions
+      : selectedSessionView === 'all'
+        ? courseSessions
+        : upcomingSessions;
+  const upcomingCount = upcomingSessions.length;
+
+  useEffect(() => {
+    if (loading || !createSessionFromCourse || createLinkApplied) return;
+    if (courseCodeFilter && groupsForCourse.length === 0) {
+      setCreateLinkApplied(true);
+      return;
+    }
+    setSessionForm((current) => ({
+      ...current,
+      groupId: current.groupId || String(groupsForCourse[0]?.id || ''),
+    }));
+    setShowSessionForm(true);
+    setSelectedSessionView('all');
+    setCreateLinkApplied(true);
+  }, [createLinkApplied, createSessionFromCourse, groupsForCourse, loading]);
 
   const resetSessionForm = () => {
     setEditingSessionId(null);
@@ -188,23 +232,46 @@ function Sessions() {
         <PageHeader
           className="page-header--sessions"
           eyebrow="Study Sessions"
-          title="Schedule sharper sessions with real attendance counts and better study context."
+          title={courseCodeFilter ? `${courseCodeFilter} sessions` : 'Study sessions'}
+          description={courseCodeFilter
+            ? `Browse and join sessions linked to ${courseNameFromUrl || courseCodeFilter}, or schedule one for its study groups.`
+            : 'See what is coming up, keep track of sessions you joined, and open the schedule for each group.'}
           stats={[
-            { value: sessions.length, label: 'Total sessions' },
-            { value: upcomingCount, label: 'Upcoming and open' },
-            { value: sessions.reduce((sum, session) => sum + (session.enrolledCount || 0), 0), label: 'Saved enrollments' },
+            { value: upcomingCount, label: 'Upcoming' },
+            { value: mySessions.length, label: 'On my schedule' },
           ]}
         />
 
-        <div className="groups-header">
-          <div className="page-header">
-            <h2>Schedule sessions</h2>
-            <p className="page-description">Only open the session form when you're ready to create or edit a schedule.</p>
+        <WorkspaceTabs
+          label="Study session sections"
+          selected={selectedSessionView}
+          onSelect={(view) => setSelectedSessionView(view as 'upcoming' | 'my-schedule' | 'past' | 'all')}
+          tabs={[
+            { id: 'upcoming', label: 'Upcoming', count: upcomingSessions.length },
+            { id: 'my-schedule', label: 'My schedule', count: mySessions.length },
+            { id: 'past', label: 'Past sessions', count: pastSessions.length },
+            { id: 'all', label: 'All sessions', count: sessions.length },
+          ]}
+        />
+
+        <section className="workspace-toolbar">
+          <div>
+            <h2>{selectedSessionView === 'my-schedule' ? 'My study schedule' : selectedSessionView === 'past' ? 'Session history' : selectedSessionView === 'all' ? 'Every study session' : 'Coming up next'}</h2>
+            <p>Open a session to see its group, timing, preparation notes, and agenda.</p>
           </div>
-          <button className="button button-primary" onClick={() => setShowSessionForm(true)}>
-            {editingSessionId ? 'Edit session' : 'New session'}
-          </button>
-        </div>
+          {courseCodeFilter && groupsForCourse.length === 0 ? (
+            <Link
+              to={`/groups/new?courseCode=${encodeURIComponent(courseCodeFilter)}&courseName=${encodeURIComponent(courseNameFromUrl)}`}
+              className="button button-primary"
+            >
+              Create a study group first
+            </Link>
+          ) : (
+            <button type="button" className="button button-primary" onClick={() => setShowSessionForm(true)}>
+              {editingSessionId ? 'Edit session' : 'Create a session'}
+            </button>
+          )}
+        </section>
 
         {showSessionForm ? (
           <div className="management-panel">
@@ -219,7 +286,7 @@ function Sessions() {
                 <span>Group</span>
                 <select value={sessionForm.groupId} onChange={(event) => setSessionForm((current) => ({ ...current, groupId: event.target.value }))} required>
                   <option value="">Select a group</option>
-                  {groups.map((group) => (
+                  {groupsForCourse.map((group) => (
                     <option key={group.id} value={group.id}>{group.name}</option>
                   ))}
                 </select>
@@ -281,8 +348,8 @@ function Sessions() {
             <p>Loading sessions...</p>
           </div>
         ) : (
-          <div className="sessions-list session-board">
-            {sessions.map((session) => (
+          visibleSessions.length ? <div className="sessions-list session-board">
+            {visibleSessions.map((session) => (
               <Card key={session.id} variant="outlined" className="session-card polished-session-card">
                 <div className="session-date-block">
                   <p className="session-month">{session.month || new Date(session.startsAt || Date.now()).toLocaleDateString(undefined, { month: 'short' })}</p>
@@ -347,7 +414,7 @@ function Sessions() {
                 </div>
               </Card>
             ))}
-          </div>
+          </div> : <Card.Empty message={selectedSessionView === 'my-schedule' ? 'You have not joined a session yet. Browse upcoming sessions to find one.' : selectedSessionView === 'past' ? 'Your past session list is clear.' : 'No sessions match this view right now. Check back later or explore a study group.'} />
         )}
       </div>
     </section>

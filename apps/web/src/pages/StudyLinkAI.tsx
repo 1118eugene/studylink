@@ -1,15 +1,38 @@
 import { useEffect, useMemo, useState, type FormEvent } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
-import { buildStudyLinkAiResponse, getAllCatalogCourses } from '../lib/studylinkContent';
+import { buildCourseContent, buildStudyLinkAiResponse, getAllCatalogCourses } from '../lib/studylinkContent';
 import { Card } from '../components/Card';
 import PageHeader from '../components/PageHeader';
 import { apiFetch } from '../lib/apiClient';
+import { buildLocalStudyReply, studyAssistantModes } from '@studylink/shared';
+
+type AssistantMessage = {
+  role: 'user' | 'assistant';
+  content: string;
+  source?: 'local' | 'external';
+};
+
+type CourseOption = {
+  code: string;
+  title: string;
+  description?: string;
+  topics?: string[];
+  objectives?: string[];
+  aiPrompts?: string[];
+  resources: Array<Record<string, any>>;
+};
 
 function StudyLinkAI() {
   const navigate = useNavigate();
   const [searchParams] = useSearchParams();
   const [selectedCourseCode, setSelectedCourseCode] = useState(searchParams.get('course') || 'APT3060');
-  const [question, setQuestion] = useState('Give me notes and revision guidance for this course.');
+  const [question, setQuestion] = useState('');
+  const [responseQuery, setResponseQuery] = useState('');
+  const [conversation, setConversation] = useState<AssistantMessage[]>([]);
+  const [selectedMode, setSelectedMode] = useState('explain');
+  const [extraCourses, setExtraCourses] = useState<CourseOption[]>([]);
+  const [linkedResources, setLinkedResources] = useState<Array<Record<string, any>>>([]);
+  const [courseLoadError, setCourseLoadError] = useState('');
   const [selectedResourceId, setSelectedResourceId] = useState('');
   const [selectedTab, setSelectedTab] = useState<'guidance' | 'resources'>('guidance');
   const [reportReason, setReportReason] = useState('inaccurate');
@@ -20,19 +43,55 @@ function StudyLinkAI() {
   const [providerEnabled, setProviderEnabled] = useState<boolean | null>(null);
   const [providerConfigured, setProviderConfigured] = useState(false);
   const [providerReply, setProviderReply] = useState('');
+  const [guidanceSource, setGuidanceSource] = useState<'local' | 'external' | null>(null);
   const [providerError, setProviderError] = useState('');
   const [asking, setAsking] = useState(false);
-  const courses = getAllCatalogCourses();
+  const courses: CourseOption[] = [
+    ...getAllCatalogCourses(),
+    ...extraCourses.filter((course) => !getAllCatalogCourses().some((catalogCourse) => catalogCourse.code === course.code)),
+  ];
+  const externalProviderReady = providerEnabled === true && providerConfigured;
 
   const response = useMemo(
-    () => buildStudyLinkAiResponse(question, selectedCourseCode),
-    [selectedCourseCode, question],
+    () => buildStudyLinkAiResponse(responseQuery, selectedCourseCode),
+    [selectedCourseCode, responseQuery],
   );
 
   const activeCourse = courses.find((course) => course.code === selectedCourseCode) || courses[0];
+  const recommendedResources = linkedResources.length
+    ? linkedResources
+    : activeCourse?.resources || response.recommendedResources;
+
+  function clearGeneratedGuidance() {
+    setProviderReply('');
+    setConversation([]);
+    setGuidanceSource(null);
+    setProviderError('');
+  }
 
   useEffect(() => {
     let active = true;
+    apiFetch('/api/courses')
+      .then(async (result) => {
+        const payload = await result.json();
+        if (!result.ok) throw new Error(payload.message || 'Course catalogue is unavailable.');
+        if (!active) return;
+        const catalogCodes = new Set(getAllCatalogCourses().map((course) => course.code.toLowerCase()));
+        setExtraCourses((payload.courses || [])
+          .filter((course: { code?: string }) => course.code && !catalogCodes.has(course.code.toLowerCase()))
+          .map((course: { code: string; title: string; description?: string; category?: string }) => ({
+            ...course,
+            topics: [course.title, `${course.title} core concepts`, `${course.title} applications`],
+            objectives: [],
+            aiPrompts: studyAssistantModes.map((mode) => mode.prompt),
+            resources: [],
+          })));
+        setCourseLoadError('');
+      })
+      .catch((error: unknown) => {
+        if (active) setCourseLoadError(error instanceof Error ? error.message : 'Course catalogue could not be loaded.');
+      });
+
     apiFetch('/api/ai/status')
       .then(async (result) => {
         const payload = await result.json();
@@ -48,23 +107,81 @@ function StudyLinkAI() {
     return () => { active = false; };
   }, []);
 
+  useEffect(() => {
+    let active = true;
+    const catalogResources = activeCourse.resources?.length
+      ? activeCourse.resources
+      : buildCourseContent(activeCourse)?.resources || [];
+    setLinkedResources(catalogResources);
+    apiFetch(`/api/resources?courseCode=${encodeURIComponent(selectedCourseCode)}`)
+      .then(async (result) => {
+        const payload = await result.json();
+        if (!result.ok) throw new Error(payload.message || 'Course materials could not be loaded.');
+        if (active && Array.isArray(payload.resources) && payload.resources.length) {
+          setLinkedResources(payload.resources);
+        }
+      })
+      .catch((error: unknown) => {
+        if (active && catalogResources.length === 0) {
+          setCourseLoadError(error instanceof Error ? error.message : 'Course materials could not be loaded.');
+        }
+      });
+    return () => { active = false; };
+  }, [activeCourse, selectedCourseCode]);
+
   async function askStudyLinkAI() {
-    setAsking(true);
+    const prompt = question.trim();
+    if (!prompt || asking) return;
     setProviderError('');
+    setQuestion('');
+    setResponseQuery(prompt);
     setProviderReply('');
+    setReportMessage('');
+    const history = conversation.slice(-8);
+    setConversation((current) => [...current, { role: 'user', content: prompt }]);
+
+    function addAssistantReply(content: string, source: 'local' | 'external') {
+      setProviderReply(content);
+      setGuidanceSource(source);
+      setConversation((current) => [...current, { role: 'assistant', content, source }]);
+    }
+
+    if (!externalProviderReady) {
+      if (providerEnabled === null) {
+        setProviderError('The provider status could not be checked. Showing local guidance without sending your question.');
+      } else if (providerEnabled && !providerConfigured) {
+        setProviderError('The external provider needs administrator configuration. Showing local guidance without sending your question.');
+      }
+      addAssistantReply(buildLocalStudyReply({
+        question: prompt,
+        course: activeCourse,
+        resources: linkedResources.length ? linkedResources : activeCourse.resources,
+        history,
+      }), 'local');
+      return;
+    }
+
+    setAsking(true);
     try {
       const result = await apiFetch('/api/ai/ask', {
         method: 'POST',
-        body: JSON.stringify({ courseCode: selectedCourseCode, prompt: question }),
+        body: JSON.stringify({ courseCode: selectedCourseCode, prompt, messages: history }),
       });
       const payload = await result.json();
       if (!result.ok) throw new Error(payload.message || 'StudyLink AI could not answer. Try again later.');
       if (typeof payload.reply !== 'string' || !payload.reply.trim()) {
         throw new Error('StudyLink AI returned no guidance. Try again later.');
       }
-      setProviderReply(payload.reply);
+      addAssistantReply(payload.reply, 'external');
     } catch (error) {
-      setProviderError(error instanceof Error ? error.message : 'StudyLink AI is unavailable. Try again later.');
+      const message = error instanceof Error ? error.message : 'StudyLink AI is unavailable. Try again later.';
+      addAssistantReply(buildLocalStudyReply({
+        question: prompt,
+        course: activeCourse,
+        resources: linkedResources.length ? linkedResources : activeCourse.resources,
+        history,
+      }), 'local');
+      setProviderError(`${message} Showing local guidance instead.`);
     } finally {
       setAsking(false);
     }
@@ -103,7 +220,7 @@ function StudyLinkAI() {
           className="page-header--ai"
           eyebrow="StudyLink AI"
           title="Quick course guidance, notes, and revision steps without leaving the app."
-          description="Ask for summaries, study direction, and resource recommendations in one place."
+          description="Ask follow-up questions, get explanations and practice, and use your course materials as a study companion."
           stats={[
             { value: courses.length, label: 'Courses in AI support catalog' },
             { value: activeCourse.resources.length, label: 'Linked study resources' },
@@ -113,13 +230,13 @@ function StudyLinkAI() {
         <aside className="dashboard-notice" aria-label="AI privacy and verification notice">
           <strong>Privacy and verification notice</strong>
           <p>
-            {providerEnabled === true && providerConfigured
-              ? 'StudyLink AI sends your prompt and selected course context through its gateway after redacting your account name and email.'
+            {externalProviderReady
+              ? 'StudyLink AI sends your question, recent chat turns, and selected course-resource summaries through its gateway after redacting your account name and email.'
               : providerEnabled === true
-                ? 'StudyLink AI is enabled but its provider is not configured; local course guidance remains available.'
+                ? 'The external provider needs administrator configuration. Generate local course guidance here; your question is not sent to a provider.'
                 : providerEnabled === false
-                  ? 'The external AI provider is disabled. Local course guidance and curated resources remain available, and your prompt is not sent to a provider.'
-                  : 'The AI provider status could not be checked. Local course guidance remains available.'}{' '}
+                  ? 'External AI is off. Generate local course guidance here; your question is not sent to a provider.'
+                  : 'The provider status could not be checked. You can still generate local guidance, and your question will not be sent to a provider.'}{' '}
             Check study guidance against official course materials and your lecturer’s instructions. If you report a response,
             StudyLink stores only its course, heading, your reason, and optional note—not your prompt or the full response.
           </p>
@@ -127,13 +244,22 @@ function StudyLinkAI() {
 
         <section className="detail-panel">
           <div className="section-header">
-            <h2>Ask for what you need</h2>
+            <h2>Study tutor</h2>
             <span className="panel-pill">{selectedCourseCode}</span>
           </div>
-          <div className="form-grid form-grid-two">
-            <label>
-              Course
-              <select value={selectedCourseCode} onChange={(event) => { setSelectedCourseCode(event.target.value); setReportMessage(''); setProviderReply(''); }}>
+            {courseLoadError ? <p className="form-error" role="status">{courseLoadError} Showing available StudyLink course materials.</p> : null}
+            <div className="form-grid form-grid-two">
+              <label>
+                Course
+                <select value={selectedCourseCode} onChange={(event) => {
+                  setSelectedCourseCode(event.target.value);
+                  setQuestion('');
+                  setResponseQuery('');
+                  setLinkedResources([]);
+                  setSelectedResourceId('');
+                  setReportMessage('');
+                  clearGeneratedGuidance();
+                }}>
                 {courses.map((course) => (
                   <option key={course.code} value={course.code}>
                     {course.code} - {course.title}
@@ -142,35 +268,81 @@ function StudyLinkAI() {
               </select>
             </label>
             <label>
-              Prompt idea
-              <select value={question} onChange={(event) => { setQuestion(event.target.value); setReportMessage(''); setProviderReply(''); }}>
-                {activeCourse.aiPrompts.map((prompt) => (
+              Question starter
+              <select value="" onChange={(event) => { if (event.target.value) setQuestion(event.target.value); }}>
+                <option value="">Choose a study action…</option>
+                {(activeCourse.aiPrompts || studyAssistantModes.map((mode) => mode.prompt)).map((prompt) => (
                   <option key={prompt} value={prompt}>{prompt}</option>
                 ))}
               </select>
             </label>
           </div>
 
-          <label style={{ display: 'grid', gap: '0.6rem' }}>
-            Your question
+          <div className="ai-mode-picker" aria-label="Study actions">
+            {studyAssistantModes.map((mode) => (
+              <button
+                type="button"
+                key={mode.id}
+                className={selectedMode === mode.id ? 'ai-mode-chip active' : 'ai-mode-chip'}
+                onClick={() => {
+                  setSelectedMode(mode.id);
+                  setQuestion(mode.prompt);
+                }}
+              >
+                {mode.label}
+              </button>
+            ))}
+          </div>
+
+          <div className="ai-chat-transcript" aria-live="polite" aria-label="Study conversation">
+            {conversation.length === 0 ? (
+              <div className="ai-chat-welcome">
+                <span aria-hidden="true">✦</span>
+                <h3>What are you working through?</h3>
+                <p>Ask a course question or choose an action above. Follow up in the same chat to build understanding step by step.</p>
+              </div>
+            ) : conversation.map((message, index) => (
+              <article key={`${message.role}-${index}`} className={`ai-chat-message ${message.role}`}>
+                <strong>{message.role === 'user' ? 'You' : 'StudyLink tutor'}</strong>
+                <p>{message.content}</p>
+                {message.role === 'assistant' ? (
+                  <span className="ai-message-source">{message.source === 'external' ? 'AI tutor' : 'Local course guidance'}</span>
+                ) : null}
+              </article>
+            ))}
+            {asking ? <p className="ai-chat-thinking" role="status">Thinking through your question…</p> : null}
+          </div>
+
+          <form
+            className="ai-chat-composer"
+            onSubmit={(event) => {
+              event.preventDefault();
+              void askStudyLinkAI();
+            }}
+          >
+            <label htmlFor="studylink-chat-question">Your message</label>
             <textarea
+              id="studylink-chat-question"
               className="studylink-input"
               value={question}
-              onChange={(event) => { setQuestion(event.target.value); setReportMessage(''); setProviderReply(''); }}
-              placeholder="Ask for notes, summaries, MCQs, explanations, or revision steps."
+              onChange={(event) => setQuestion(event.target.value)}
+              onKeyDown={(event) => {
+                if (event.key === 'Enter' && !event.shiftKey) {
+                  event.preventDefault();
+                  void askStudyLinkAI();
+                }
+              }}
+              placeholder="Ask a question, paste a practice problem, or request a simpler explanation…"
               maxLength={2000}
             />
-          </label>
-
-          <div className="detail-action-row">
-            <span className="panel-pill" style={{ fontSize: '0.9rem' }}>
-              Prompt limit: 2,000 characters.
-            </span>
-            <button type="button" className="button button-primary" onClick={askStudyLinkAI} disabled={asking}>
-              {asking ? 'Requesting guidance…' : 'Generate AI guidance'}
-            </button>
-          </div>
-          {providerError ? <p className="form-error" role="alert">{providerError} Your question is still here; you can retry or use the local guidance below.</p> : null}
+            <div className="ai-chat-composer-footer">
+              <span>Do not include passwords or sensitive personal information. Shift+Enter for a new line.</span>
+              <button type="submit" className="button button-primary" disabled={asking || !question.trim()}>
+                {asking ? 'Thinking…' : 'Send'}
+              </button>
+            </div>
+          </form>
+          {providerError ? <p className="form-error" role="alert">{providerError}</p> : null}
         </section>
 
         <section className="detail-panel">
@@ -191,8 +363,10 @@ function StudyLinkAI() {
         {selectedTab === 'guidance' ? (
           <section className="detail-panel">
             <div className="section-header">
-              <h2>{providerReply ? `StudyLink AI guidance for ${selectedCourseCode}` : response.headline}</h2>
-              <span className="panel-pill">AI study response</span>
+              <h2>{providerReply ? `StudyLink guidance for ${selectedCourseCode}` : response.headline}</h2>
+              <span className="panel-pill">
+                {guidanceSource === 'external' ? 'External AI response' : guidanceSource === 'local' ? 'Local course guidance' : 'Course guidance'}
+              </span>
             </div>
             <p style={{ whiteSpace: providerReply ? 'pre-wrap' : undefined }}>{providerReply || response.explanation}</p>
             {!providerReply ? <Card.Section label="Focus areas">
@@ -257,10 +431,10 @@ function StudyLinkAI() {
           <section className="detail-panel">
             <div className="section-header">
               <h2>Recommended resources</h2>
-              <span className="panel-pill">{response.recommendedResources.length}</span>
+              <span className="panel-pill">{recommendedResources.length}</span>
             </div>
             <div className="detail-card-grid">
-              {response.recommendedResources.map((resource) => {
+              {recommendedResources.length ? recommendedResources.map((resource) => {
                 const resourceUrl = resource.url || resource.fallbackUrl;
                 return (
                   <Card key={resource.id} variant="outlined" className="detail-summary-card">
@@ -293,7 +467,7 @@ function StudyLinkAI() {
                     </div>
                   </Card>
                 );
-              })}
+              }) : <p>No course resources or generated starter materials are available yet.</p>}
             </div>
           </section>
         )}
@@ -305,7 +479,7 @@ function StudyLinkAI() {
               <span className="panel-pill">Live preview</span>
             </div>
             {(() => {
-              const selectedResource = response.recommendedResources.find((item) => String(item.id) === selectedResourceId);
+              const selectedResource = recommendedResources.find((item) => String(item.id) === selectedResourceId);
               if (!selectedResource) {
                 return <p>Selected resource could not be found.</p>;
               }

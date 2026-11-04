@@ -14,10 +14,22 @@ export function AuthScreen() {
   const [program, setProgram] = useState('');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
+  const [privacyAccepted, setPrivacyAccepted] = useState(false);
   const [busy, setBusy] = useState(false);
 
   async function submit() {
-    const validation = emailError(email) || required(password, 'Password') || (registering ? required(fullName, 'Full name') : '') || (registering ? required(university, 'University') : '') || (registering ? required(program, 'Programme') : '') || (registering ? lengthError(password, 'Password', 8, 128) : '');
+    const passwordIsStrong = password.length >= 12
+      && /[a-z]/.test(password)
+      && /[A-Z]/.test(password)
+      && /[0-9]/.test(password)
+      && /[^A-Za-z0-9]/.test(password);
+    const validation = emailError(email)
+      || required(password, 'Password')
+      || (registering ? required(fullName, 'Full name') : '')
+      || (registering ? required(university, 'University') : '')
+      || (registering ? required(program, 'Programme') : '')
+      || (registering && !passwordIsStrong ? 'Use at least 12 characters with uppercase and lowercase letters, a number, and a symbol.' : '')
+      || (registering && !privacyAccepted ? 'Please confirm the privacy notice before creating your account.' : '');
     if (validation) {
       Alert.alert('Check your details', validation);
       return;
@@ -46,7 +58,20 @@ export function AuthScreen() {
         <Text style={styles.label}>Email</Text>
         <TextInput style={styles.input} value={email} onChangeText={setEmail} autoCapitalize="none" keyboardType="email-address" autoComplete="email" />
         <Text style={styles.label}>Password</Text>
-        <TextInput style={styles.input} value={password} onChangeText={setPassword} secureTextEntry autoComplete={registering ? 'new-password' : 'password'} />
+        <TextInput style={styles.input} value={password} onChangeText={setPassword} secureTextEntry autoComplete={registering ? 'new-password' : 'password'} maxLength={128} />
+        {registering ? (
+          <Pressable
+            accessibilityRole="checkbox"
+            accessibilityState={{ checked: privacyAccepted }}
+            onPress={() => setPrivacyAccepted((accepted) => !accepted)}
+            style={{ flexDirection: 'row', alignItems: 'flex-start', gap: 10, paddingVertical: 12 }}
+          >
+            <Text style={{ color: colors.navy, fontWeight: '800' }}>{privacyAccepted ? '☑' : '☐'}</Text>
+            <Text style={[styles.subtitle, { flex: 1 }]}>
+              I understand StudyLink stores my profile, course activity, and shared academic materials for study coordination. I can update, export, or delete my account data from my profile.
+            </Text>
+          </Pressable>
+        ) : null}
         <Pressable style={[styles.button, busy && { opacity: 0.6 }]} onPress={submit} disabled={busy}>
           <Text style={styles.buttonText}>{busy ? 'Please wait...' : registering ? 'Create account' : 'Sign in'}</Text>
         </Pressable>

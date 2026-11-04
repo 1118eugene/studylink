@@ -1,11 +1,12 @@
 import { useEffect, useMemo, useState } from 'react';
-import { Link } from 'react-router-dom';
+import { Link, useSearchParams } from 'react-router-dom';
 import Modal from '../components/Modal';
 import { apiFetch } from '../lib/apiClient';
 import { addNotification } from '../lib/notifications';
 import { getStoredUser } from '../lib/session';
 import { Card, getCardCategory } from '../components/Card';
 import PageHeader from '../components/PageHeader';
+import WorkspaceTabs from '../components/WorkspaceTabs';
 
 interface StudyGroup {
   id: number;
@@ -36,8 +37,12 @@ type StudyGroupsProps = {
 };
 
 function StudyGroups({ initialShowForm = false }: StudyGroupsProps) {
+  const [searchParams] = useSearchParams();
+  const courseCodeFromUrl = (searchParams.get('courseCode') || '').trim().toUpperCase();
+  const courseNameFromUrl = searchParams.get('courseName') || '';
   const [groups, setGroups] = useState<StudyGroup[]>([]);
-  const [selectedFilter, setSelectedFilter] = useState('All courses');
+  const [selectedGroupView, setSelectedGroupView] = useState<'discover' | 'joined' | 'all'>('discover');
+  const [selectedFilter, setSelectedFilter] = useState(courseCodeFromUrl || 'All courses');
   const [editingGroupId, setEditingGroupId] = useState<number | null>(null);
   const [showGroupForm, setShowGroupForm] = useState(initialShowForm);
   const [loading, setLoading] = useState(true);
@@ -45,12 +50,11 @@ function StudyGroups({ initialShowForm = false }: StudyGroupsProps) {
   const [acceptedRequirements, setAcceptedRequirements] = useState(false);
   const [joinError, setJoinError] = useState('');
   const [joiningGroupIds, setJoiningGroupIds] = useState<number[]>([]);
-  const [joinedGroupIds, setJoinedGroupIds] = useState<number[]>([]);
   const [groupForm, setGroupForm] = useState({
     name: '',
     description: '',
-    courseName: '',
-    courseCode: '',
+    courseName: courseNameFromUrl,
+    courseCode: courseCodeFromUrl,
     meetingType: 'Hybrid',
     imageUrl: '',
     whoCanJoin: '',
@@ -87,13 +91,22 @@ function StudyGroups({ initialShowForm = false }: StudyGroupsProps) {
   }, [initialShowForm]);
 
   const filterOptions = useMemo(
-    () => ['All courses', ...Array.from(new Set(groups.map((group) => group.courseCode).filter(Boolean)))],
-    [groups],
+    () => ['All courses', ...new Set([...groups.map((group) => group.courseCode), courseCodeFromUrl].filter(Boolean))],
+    [courseCodeFromUrl, groups],
   );
 
-  const filteredGroups = selectedFilter === 'All courses'
+  const joinedGroups = groups.filter((group) => group.isMember || Number(group.ownerUserId) === Number(currentUser?.id));
+  const groupsInSelectedCourse = selectedFilter === 'All courses'
     ? groups
     : groups.filter((group) => group.courseCode === selectedFilter);
+  const viewGroups = selectedGroupView === 'joined'
+    ? joinedGroups
+    : selectedGroupView === 'discover'
+      ? groups.filter((group) => !group.isMember && Number(group.ownerUserId) !== Number(currentUser?.id))
+      : groups;
+  const filteredGroups = selectedFilter === 'All courses'
+    ? viewGroups
+    : viewGroups.filter((group) => group.courseCode === selectedFilter);
 
   const resetGroupForm = () => {
     setEditingGroupId(null);
@@ -101,8 +114,8 @@ function StudyGroups({ initialShowForm = false }: StudyGroupsProps) {
     setGroupForm({
       name: '',
       description: '',
-      courseName: '',
-      courseCode: '',
+      courseName: courseNameFromUrl,
+      courseCode: courseCodeFromUrl,
       meetingType: 'Hybrid',
       imageUrl: '',
       whoCanJoin: '',
@@ -255,7 +268,6 @@ function StudyGroups({ initialShowForm = false }: StudyGroupsProps) {
         throw new Error(message);
       }
 
-      setJoinedGroupIds((current) => Array.from(new Set([...current, group.id])));
       await loadGroups();
       addNotification({
         id: `join-${group.id}-${Date.now()}`,
@@ -322,20 +334,26 @@ function StudyGroups({ initialShowForm = false }: StudyGroupsProps) {
         <PageHeader
           className="page-header--groups"
           eyebrow="Study Groups"
-          title="Build structured learning circles with saved members, rules, and session plans."
+          title={courseCodeFromUrl ? `${courseCodeFromUrl} study groups` : 'Study groups'}
+          description={courseCodeFromUrl
+            ? `Find or create a study group connected to ${courseNameFromUrl || courseCodeFromUrl}.`
+            : 'Find classmates around a course, join a learning circle, and keep group plans in one place.'}
           stats={[
-            { value: groups.length, label: 'Active groups' },
-            { value: groups.reduce((sum, group) => sum + group.members, 0), label: 'Saved memberships' },
+            { value: joinedGroups.length, label: 'My groups' },
+            { value: groups.length - joinedGroups.length, label: 'Open to discover' },
           ]}
         />
 
-        <div className="groups-header">
-          <div className="page-header">
-            <h2>Create or manage groups</h2>
-            <p className="page-description">Keep your study structure professional with requirements, rules, and scheduling notes.</p>
-          </div>
-          <Link to="/groups/new" className="button button-primary">New group</Link>
-        </div>
+        <WorkspaceTabs
+          label="Study group sections"
+          selected={selectedGroupView}
+          onSelect={(view) => setSelectedGroupView(view as 'discover' | 'joined' | 'all')}
+          tabs={[
+            { id: 'discover', label: 'Discover groups', count: groupsInSelectedCourse.filter((group) => !joinedGroups.some((joined) => joined.id === group.id)).length },
+            { id: 'joined', label: 'My groups', count: groupsInSelectedCourse.filter((group) => joinedGroups.some((joined) => joined.id === group.id)).length },
+            { id: 'all', label: 'All groups', count: groupsInSelectedCourse.length },
+          ]}
+        />
 
         {showGroupForm ? (
           <div className="management-panel">
@@ -460,21 +478,32 @@ function StudyGroups({ initialShowForm = false }: StudyGroupsProps) {
 
         <section className="workspace-toolbar">
           <div>
-            <h2>Member-ready group spaces</h2>
-            <p>Open any group to inspect full rosters, requirements, and linked sessions.</p>
+            <h2>{selectedGroupView === 'joined' ? 'Your learning circles' : selectedGroupView === 'discover' ? 'Find a group to join' : 'All study groups'}</h2>
+            <p>Open a group to review its members, expectations, and linked sessions.</p>
           </div>
+          <Link
+            to={courseCodeFromUrl
+              ? `/groups/new?courseCode=${encodeURIComponent(courseCodeFromUrl)}&courseName=${encodeURIComponent(courseNameFromUrl)}`
+              : '/groups/new'}
+            className="button button-primary"
+          >
+            Create a group
+          </Link>
+          <label className="form-group">
+            Course
           <select value={selectedFilter} onChange={(event) => setSelectedFilter(event.target.value)} className="filter-select">
             {filterOptions.map((option) => (
               <option key={option}>{option}</option>
             ))}
           </select>
+          </label>
         </section>
 
         {loading ? (
           <div className="workspace-loading-card">
             <p>Loading study groups...</p>
           </div>
-        ) : (
+        ) : filteredGroups.length ? (
           <div className="groups-grid elevated-groups-grid">
             {filteredGroups.map((group) => (
               <Card key={group.id} variant="elevated" className="group-card polished-group-card" data-school-category={getCardCategory(group.course || group.courseCode)}>
@@ -542,6 +571,8 @@ function StudyGroups({ initialShowForm = false }: StudyGroupsProps) {
               </Card>
             ))}
           </div>
+        ) : (
+          <Card.Empty message={selectedGroupView === 'joined' ? 'You have not joined a study group yet. Browse discoverable groups to get started.' : 'No groups match this view yet. Try another course or create a group.'} />
         )}
       </div>
 

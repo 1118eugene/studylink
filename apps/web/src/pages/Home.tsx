@@ -33,6 +33,7 @@ export default function Home() {
           <Link to="/signup" className="button button-primary">Create free account</Link>
           <Link to="/install" className="button button-secondary">Download app</Link>
           <Link to="/login" className="button button-secondary">Sign in</Link>
+          <Link to="/admin/login" className="button button-secondary">Administrator sign in</Link>
         </div>
       </section>
     </div>

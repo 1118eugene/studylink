@@ -272,11 +272,10 @@ function Dashboard() {
       .sort((left, right) => new Date(left.startsAt || 0).getTime() - new Date(right.startsAt || 0).getTime()),
     [data?.sessions],
   );
-  const unreadNotifications = data?.notifications.filter((notification) => !notification.read_at).length || 0;
   const pendingReports = data?.reports?.filter((report) => report.status === 'pending') || [];
   const displayUser = data?.profile.user || user;
 
-  const stats: Stat[] = data ? isAdmin
+  const stats: Stat[] = data && isAdmin
     ? [
       { label: 'Registered accounts', value: data.users?.length || 0, detail: `${data.users?.filter((item) => item.role === 'student').length || 0} student accounts`, href: '/admin/users' },
       { label: 'Study groups in directory', value: data.groups.length, detail: `${data.groups.reduce((total, item) => total + item.members, 0)} memberships`, href: '/groups' },
@@ -285,19 +284,12 @@ function Dashboard() {
       { label: 'Shared resources', value: data.resources.length, detail: `${data.resources.reduce((total, item) => total + item.downloads, 0)} recorded opens`, href: '/learning?view=resources' },
       { label: 'Suspended accounts', value: data.users?.filter((item) => item.is_suspended).length || 0, detail: 'Access can be restored by an administrator', href: '/admin/users' },
     ]
-    : [
-      { label: 'My courses', value: data.courses.filter((course) => course.isEnrolled).length, detail: `${data.courses.length} courses available`, href: '/courses' },
-      { label: 'My study groups', value: data.groups.filter((group) => group.isMember).length, detail: `${data.groups.length} groups in the directory`, href: '/groups' },
-      { label: 'My upcoming sessions', value: upcomingSessions.filter((session) => session.isEnrolled).length, detail: `${upcomingSessions.length} upcoming across StudyLink`, href: '/sessions' },
-      { label: 'Saved resources', value: data.myResources.length, detail: `${data.resources.length} resources in the shared library`, href: '/learning?view=library' },
-      { label: 'Unread notifications', value: unreadNotifications, detail: 'Based on your account preferences', href: '/profile' },
-    ]
     : [];
 
   const title = isAdmin ? 'Administrator overview' : isModerator ? 'Moderator overview' : 'Your study overview';
   const description = isAdmin
     ? 'A live operational view of accounts, academic activity, moderation, audit events, and the optional AI integration.'
-    : 'Your enrolled courses, study groups, scheduled sessions, saved resources, and account notifications in one place.';
+    : 'Open a course to find its materials, study groups, and sessions.';
 
   return (
     <section className="dashboard-page workspace-page">
@@ -307,16 +299,16 @@ function Dashboard() {
           eyebrow={`${displayUser?.role || 'student'} workspace · ${displayUser?.university || 'StudyLink'}`}
           title={title}
           description={description}
-          stats={[
+          stats={isAdmin ? [
             { label: 'Signed in as', value: displayUser?.name || 'StudyLink user' },
             { label: 'Programme', value: displayUser?.program || displayUser?.major || displayUser?.yearOfStudy || 'Not set in profile' },
-          ]}
-          actions={(
+          ] : []}
+          actions={isAdmin ? (
             <div className="dashboard-summary-actions">
               <Link to="/profile" className="button button-secondary">Review my profile</Link>
-              {isAdmin ? <Link to="/admin/ai-provider" className="button button-primary">AI service console</Link> : <Link to="/ask-ai" className="button button-primary">Open StudyLink AI</Link>}
+              <Link to="/admin/ai-provider" className="button button-primary">AI service console</Link>
             </div>
-          )}
+          ) : undefined}
         />
 
         {error ? (
@@ -331,7 +323,7 @@ function Dashboard() {
 
         {data && !loading ? (
           <>
-            <section aria-label="Dashboard summary">
+            {isAdmin ? <section aria-label="Dashboard summary">
               <div className="dashboard-stats-grid">
                 {stats.map((stat) => (
                   <Link key={stat.label} to={stat.href} className="stat-card stat-card-link dashboard-stat-detail">
@@ -343,7 +335,7 @@ function Dashboard() {
                   </Link>
                 ))}
               </div>
-            </section>
+            </section> : null}
 
             {isAdmin ? (
               <AdminDashboard data={data} upcomingSessions={upcomingSessions} pendingReports={pendingReports} />
@@ -351,12 +343,11 @@ function Dashboard() {
               <StudentDashboard
                 data={data}
                 upcomingSessions={upcomingSessions.filter((session) => session.isEnrolled)}
-                unreadNotifications={unreadNotifications}
                 isModerator={isModerator}
               />
             )}
 
-            <section className="detail-panel dashboard-service-panel">
+            {isAdmin ? <section className="detail-panel dashboard-service-panel">
               <div className="section-header">
                 <div>
                   <p className="workspace-eyebrow">Shared system actor · {data.aiStatus.actorType}</p>
@@ -367,8 +358,8 @@ function Dashboard() {
                 </span>
               </div>
               <p>
-                The AI provider is an external service actor, not a StudyLink user account. Every role can see this
-                operational status. Administrator records and configuration remain restricted to administrators.
+              The AI provider is an external service actor, not a StudyLink user account. Administrator records and
+              configuration remain restricted to administrators.
               </p>
               <p>{data.aiStatus.promptPrivacy}</p>
               <div className="dashboard-detail-grid">
@@ -389,6 +380,7 @@ function Dashboard() {
                 {isAdmin ? <Link to="/admin/ai-provider" className="button button-primary button-sm">Open integration details</Link> : null}
               </div>
             </section>
+              : null}
 
             {isAdmin ? <RequirementCoverage /> : null}
           </>
@@ -401,17 +393,13 @@ function Dashboard() {
 function StudentDashboard({
   data,
   upcomingSessions,
-  unreadNotifications,
   isModerator,
 }: {
   data: DashboardData;
   upcomingSessions: StudySession[];
-  unreadNotifications: number;
   isModerator: boolean;
 }) {
   const enrolledCourses = data.courses.filter((course) => course.isEnrolled);
-  const joinedGroups = data.groups.filter((group) => group.isMember);
-  const latestNotifications = data.notifications.slice(0, 5);
 
   return (
     <>
@@ -425,26 +413,23 @@ function StudentDashboard({
         </section>
       ) : null}
 
-      <div className="dashboard-layout">
+      <div className="dashboard-layout dashboard-student-layout">
         <section className="detail-panel">
           <div className="section-header">
-            <h2>My courses and study groups</h2>
+            <h2>My courses</h2>
             <Link to="/courses" className="view-all-link">Browse courses</Link>
           </div>
-          {enrolledCourses.length === 0 && joinedGroups.length === 0 ? (
-            <p className="dashboard-empty-copy">You are not enrolled in a course or study group yet. Browse courses or discover a group to get started.</p>
+          {enrolledCourses.length === 0 ? (
+            <div className="dashboard-empty-copy">
+              <p>You are not enrolled in a course yet.</p>
+              <Link to="/courses" className="button button-primary button-sm">Browse courses</Link>
+            </div>
           ) : (
             <div className="dashboard-record-list">
               {enrolledCourses.map((course) => (
                 <Link key={course.id} to={`/courses/${course.id}`} className="dashboard-record-row">
                   <span><strong>{course.code}</strong><small>{course.title}</small></span>
-                  <span className="dashboard-record-meta">{course.category || 'Course hub'}</span>
-                </Link>
-              ))}
-              {joinedGroups.map((group) => (
-                <Link key={group.id} to={`/groups/${group.id}`} className="dashboard-record-row">
-                  <span><strong>{group.name}</strong><small>{group.courseCode || 'Study group'}</small></span>
-                  <span className="dashboard-record-meta">{group.members}{group.capacity ? ` / ${group.capacity}` : ''} members</span>
+                  <span className="dashboard-record-meta">Open course hub →</span>
                 </Link>
               ))}
             </div>
@@ -469,41 +454,6 @@ function StudentDashboard({
         </section>
       </div>
 
-      <div className="dashboard-layout">
-        <section className="detail-panel">
-          <div className="section-header">
-            <h2>Notifications</h2>
-            <span className="panel-pill">{unreadNotifications} unread</span>
-          </div>
-          {latestNotifications.length === 0 ? <p className="dashboard-empty-copy">No account notifications are available yet.</p> : (
-            <div className="dashboard-record-list">
-              {latestNotifications.map((notification) => (
-                <div key={notification.id} className="dashboard-record-row dashboard-record-static">
-                  <span><strong>{notification.title}</strong><small>{notification.message}</small></span>
-                  <span className="dashboard-record-meta">{new Date(notification.created_at).toLocaleString()}<br />{notification.read_at ? 'Read' : 'Unread'} · {notification.type}</span>
-                </div>
-              ))}
-            </div>
-          )}
-        </section>
-
-        <section className="detail-panel">
-          <div className="section-header">
-            <h2>Saved learning resources</h2>
-            <Link to="/learning?view=library" className="view-all-link">Open Learning Hub</Link>
-          </div>
-          {data.myResources.length === 0 ? <p className="dashboard-empty-copy">Your saved-resource list is empty. Open a shared resource to add it to your library.</p> : (
-            <div className="dashboard-record-list">
-              {data.myResources.slice(0, 5).map((resource) => (
-                <Link key={resource.id} to={`/resources/${resource.id}`} className="dashboard-record-row">
-                  <span><strong>{resource.title}</strong><small>{resource.courseCode || 'Unassigned course'} · {resource.type}</small></span>
-                  <span className="dashboard-record-meta">{resource.sourceNote || 'Source note not provided'}</span>
-                </Link>
-              ))}
-            </div>
-          )}
-        </section>
-      </div>
     </>
   );
 }

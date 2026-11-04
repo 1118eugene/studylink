@@ -27,6 +27,7 @@ import About from './pages/About';
 import Contact from './pages/Contact';
 import InstallApp from './pages/InstallApp';
 import StudyLinkAI from './pages/StudyLinkAI';
+import NotificationCenter from './pages/NotificationCenter';
 import ErrorBoundary from './components/ErrorBoundary';
 import './App.css';
 import './workspace.css';
@@ -38,16 +39,36 @@ const CardGallery = import.meta.env.DEV
 
 type ProtectedRouteProps = {
   children: ReactNode;
+  allowedRoles?: string[];
 };
 
-function ProtectedRoute({ children }: ProtectedRouteProps) {
-  return getStoredUser() ? <>{children}</> : <Navigate to="/login" replace />;
+type InstallPromptEvent = Event & {
+  prompt: () => Promise<void>;
+  userChoice: Promise<{ outcome: 'accepted' | 'dismissed'; platform: string }>;
+};
+
+declare global {
+  interface Window {
+    studylinkInstallPrompt?: InstallPromptEvent;
+  }
+}
+
+function ProtectedRoute({ children, allowedRoles = ['student', 'moderator'] }: ProtectedRouteProps) {
+  const user = getStoredUser();
+  const location = useLocation();
+  if (!user) return <Navigate to={location.pathname.startsWith('/admin/') ? '/admin/login' : '/login'} replace />;
+  if (!allowedRoles.includes(user.role || 'student')) {
+    return <Navigate to={user.role === 'admin' ? '/admin/academic' : '/dashboard'} replace />;
+  }
+  return <>{children}</>;
 }
 
 function getMobilePageTitle(pathname: string) {
   if (pathname.startsWith('/courses/')) return 'Course Hub';
   if (pathname.startsWith('/groups/')) return 'Study Groups';
   if (pathname.startsWith('/dashboard')) return 'Dashboard';
+  if (pathname.startsWith('/activity')) return 'Activity Stream';
+  if (pathname.startsWith('/messages')) return 'Messages';
   if (pathname.startsWith('/schools')) return 'Schools';
   if (pathname.startsWith('/courses')) return 'Courses';
   if (pathname.startsWith('/sessions')) return 'Sessions';
@@ -58,6 +79,7 @@ function getMobilePageTitle(pathname: string) {
   if (pathname.startsWith('/ask-ai')) return 'StudyLink AI';
   if (pathname.startsWith('/admin/reports')) return 'Report Queue';
   if (pathname.startsWith('/admin/ai-provider')) return 'AI Service';
+  if (pathname.startsWith('/admin/academic')) return 'Academic Setup';
   if (pathname.startsWith('/admin/users')) return 'User Administration';
   if (pathname.startsWith('/admin/audit')) return 'Audit Log';
   return 'StudyLink';
@@ -71,6 +93,23 @@ function App() {
   const [isDesktopSidebarCollapsed, setIsDesktopSidebarCollapsed] = useState(false);
   const [isMobileNavOpen, setIsMobileNavOpen] = useState(false);
   const mobileNavDialogRef = useRef<HTMLDialogElement>(null);
+
+  useEffect(() => {
+    const captureInstallPrompt = (event: Event) => {
+      event.preventDefault();
+      window.studylinkInstallPrompt = event as InstallPromptEvent;
+      window.dispatchEvent(new Event('studylink-install-available'));
+    };
+    const clearInstallPrompt = () => {
+      window.studylinkInstallPrompt = undefined;
+    };
+    window.addEventListener('beforeinstallprompt', captureInstallPrompt);
+    window.addEventListener('appinstalled', clearInstallPrompt);
+    return () => {
+      window.removeEventListener('beforeinstallprompt', captureInstallPrompt);
+      window.removeEventListener('appinstalled', clearInstallPrompt);
+    };
+  }, []);
 
   useEffect(() => {
     setIsAuthenticated(!!getStoredUser());
@@ -104,20 +143,21 @@ function App() {
   }, [isAuthenticated, isMobile, isMobileNavOpen]);
 
   const currentUser = getStoredUser();
-  const mobileNavLinks = [
-    { label: 'Schools', path: '/schools', icon: '\u{1F3EB}' },
-    { label: 'Courses', path: '/courses', icon: '\u{1F4D8}' },
-    { label: 'Learning', path: '/learning?view=library', icon: '\u{1F4DA}' },
-    { label: 'AI', path: '/ask-ai', icon: '\u{1F916}' },
-    { label: 'Profile', path: '/profile', icon: '\u{1F464}' },
-  ];
-  if (currentUser?.role === 'admin' || currentUser?.role === 'moderator') {
-    mobileNavLinks.push({ label: 'Reports', path: '/admin/reports', icon: '\u2691' });
-  }
-  if (currentUser?.role === 'admin') {
-    mobileNavLinks.push({ label: 'Users', path: '/admin/users', icon: '\u{1F465}' });
-    mobileNavLinks.push({ label: 'AI service', path: '/admin/ai-provider', icon: '\u2726' });
-  }
+  const mobileNavLinks = currentUser?.role === 'admin'
+    ? [
+      { label: 'Academic', path: '/admin/academic', icon: '\u2699' },
+      { label: 'Users', path: '/admin/users', icon: '\u{1F465}' },
+      { label: 'Reports', path: '/admin/reports', icon: '\u2691' },
+      { label: 'Activity', path: '/admin/audit', icon: '\u{1F4DC}' },
+    ]
+    : [
+      { label: 'Courses', path: '/courses', icon: '\u{1F4D8}' },
+      { label: 'Messages', path: '/messages', icon: '\u2709' },
+      { label: 'Learning', path: '/learning?view=library', icon: '\u{1F4DA}' },
+      { label: 'Profile', path: '/profile', icon: '\u{1F464}' },
+      ...(currentUser?.role === 'moderator' ? [{ label: 'Reports', path: '/admin/reports', icon: '\u2691' }] : []),
+    ];
+  const authenticatedHome = currentUser?.role === 'admin' ? '/admin/academic' : '/dashboard';
   const showDesktopSidebar = isAuthenticated && !isMobile && isDesktopSidebarVisible;
   const showDesktopTopbar = isAuthenticated && !isMobile && (!isDesktopSidebarVisible || isDesktopSidebarCollapsed);
 
@@ -229,10 +269,11 @@ function App() {
       <main className={isAuthenticated ? `app-content ${showDesktopSidebar ? '' : 'app-content-wide'} ${showDesktopTopbar ? 'app-content-toolbar' : ''}`.trim() : 'app-content public-content'}>
         <ErrorBoundary>
           <Routes>
-            <Route path="/" element={isAuthenticated ? <Navigate to="/dashboard" replace /> : <Home />} />
+            <Route path="/" element={isAuthenticated ? <Navigate to={authenticatedHome} replace /> : <Home />} />
 
-            <Route path="/login" element={isAuthenticated ? <Navigate to="/dashboard" replace /> : <Login onAuthSuccess={() => setIsAuthenticated(true)} />} />
-            <Route path="/signup" element={isAuthenticated ? <Navigate to="/dashboard" replace /> : <SignUp onAuthSuccess={() => setIsAuthenticated(true)} />} />
+            <Route path="/login" element={isAuthenticated ? <Navigate to={authenticatedHome} replace /> : <Login onAuthSuccess={() => setIsAuthenticated(true)} />} />
+            <Route path="/admin/login" element={isAuthenticated ? <Navigate to={authenticatedHome} replace /> : <Login portal="admin" onAuthSuccess={() => setIsAuthenticated(true)} />} />
+            <Route path="/signup" element={isAuthenticated ? <Navigate to={authenticatedHome} replace /> : <SignUp onAuthSuccess={() => setIsAuthenticated(true)} />} />
 
             <Route path="/about" element={<About />} />
             <Route path="/contact" element={<Contact />} />
@@ -245,15 +286,20 @@ function App() {
             />
 
             <Route path="/dashboard" element={<ProtectedRoute><Dashboard /></ProtectedRoute>} />
+            <Route path="/messages" element={<ProtectedRoute><NotificationCenter /></ProtectedRoute>} />
+            <Route
+              path="/activity"
+              element={<ProtectedRoute><Navigate to={currentUser?.role === 'admin' ? '/admin/audit' : '/messages'} replace /></ProtectedRoute>}
+            />
             <Route path="/schools" element={<ProtectedRoute><Schools /></ProtectedRoute>} />
             <Route path="/courses" element={<ProtectedRoute><Courses /></ProtectedRoute>} />
             <Route path="/courses/:id" element={<ProtectedRoute><CourseDetail /></ProtectedRoute>} />
             <Route path="/ask-ai" element={<ProtectedRoute><StudyLinkAI /></ProtectedRoute>} />
-            <Route path="/admin/academic" element={<ProtectedRoute><AdminAcademic /></ProtectedRoute>} />
-            <Route path="/admin/ai-provider" element={<ProtectedRoute><AdminAiProvider /></ProtectedRoute>} />
-            <Route path="/admin/users" element={<ProtectedRoute><AdminUsers /></ProtectedRoute>} />
-            <Route path="/admin/audit" element={<ProtectedRoute><AuditLog /></ProtectedRoute>} />
-            <Route path="/admin/reports" element={<ProtectedRoute><ReportQueue /></ProtectedRoute>} />
+            <Route path="/admin/academic" element={<ProtectedRoute allowedRoles={['admin']}><AdminAcademic /></ProtectedRoute>} />
+            <Route path="/admin/ai-provider" element={<ProtectedRoute allowedRoles={['admin']}><AdminAiProvider /></ProtectedRoute>} />
+            <Route path="/admin/users" element={<ProtectedRoute allowedRoles={['admin']}><AdminUsers /></ProtectedRoute>} />
+            <Route path="/admin/audit" element={<ProtectedRoute allowedRoles={['admin']}><AuditLog /></ProtectedRoute>} />
+            <Route path="/admin/reports" element={<ProtectedRoute allowedRoles={['admin', 'moderator']}><ReportQueue /></ProtectedRoute>} />
             <Route path="/groups" element={<ProtectedRoute><StudyGroups /></ProtectedRoute>} />
             <Route path="/groups/new" element={<ProtectedRoute><StudyGroups initialShowForm /></ProtectedRoute>} />
             <Route path="/groups/:id" element={<ProtectedRoute><GroupDetail /></ProtectedRoute>} />
@@ -262,8 +308,8 @@ function App() {
             <Route path="/resources" element={<ProtectedRoute><Resources /></ProtectedRoute>} />
             <Route path="/library" element={<ProtectedRoute><Library /></ProtectedRoute>} />
             <Route path="/resources/:id" element={<ProtectedRoute><ResourceDetail /></ProtectedRoute>} />
-            <Route path="/profile" element={<ProtectedRoute><Profile /></ProtectedRoute>} />
-            <Route path="*" element={<Navigate to={isAuthenticated ? '/dashboard' : '/'} replace />} />
+            <Route path="/profile" element={<ProtectedRoute allowedRoles={['student', 'moderator', 'admin']}><Profile /></ProtectedRoute>} />
+            <Route path="*" element={<Navigate to={isAuthenticated ? authenticatedHome : '/'} replace />} />
           </Routes>
         </ErrorBoundary>
       </main>

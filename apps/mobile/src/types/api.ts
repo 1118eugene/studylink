@@ -100,7 +100,13 @@ export type AcademicCourse = {
   year_number?: number;
   semester_name?: string;
 };
-export type CourseResource = { id: number; title: string; url: string; resource_type?: string };
+export type CourseResource = {
+  id: number;
+  title: string;
+  url: string;
+  type?: string;
+  resource_type?: string;
+};
 
 export type ProfileResponse = {
   user: User;

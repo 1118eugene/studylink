@@ -50,6 +50,7 @@ function Header() {
         <div className="public-actions">
           <ThemeToggle />
           <Link to="/login" className="button button-secondary button-sm" onClick={() => setMenuOpen(false)}>Sign in</Link>
+          <Link to="/admin/login" className="button button-secondary button-sm" onClick={() => setMenuOpen(false)}>Admin sign in</Link>
           <Link to="/install" className="button button-secondary button-sm" onClick={() => setMenuOpen(false)}>Download app</Link>
           <Link to="/signup" className="button button-primary button-sm" onClick={() => setMenuOpen(false)}>Create account</Link>
         </div>

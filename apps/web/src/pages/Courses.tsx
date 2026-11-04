@@ -2,9 +2,8 @@ import { useEffect, useMemo, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { apiFetch } from '../lib/apiClient';
 import { buildMergedCourses, saveSupplementalEnrollmentCode } from '../lib/studylinkContent';
-import { Card, getCardCategory } from '../components/Card';
-import PageHeader from '../components/PageHeader';
 import { useToast } from '../context/ToastContext';
+import WorkspaceToday from '../components/WorkspaceToday';
 
 function Courses() {
   const notify = useToast();
@@ -12,6 +11,7 @@ function Courses() {
   const [loading, setLoading] = useState(true);
   const [searchParams] = useSearchParams();
   const [searchTerm, setSearchTerm] = useState('');
+  const [courseView, setCourseView] = useState<'list' | 'grid'>('list');
   const [selectedSchool, setSelectedSchool] = useState(searchParams.get('school') || 'All schools');
   const [selectedProgram, setSelectedProgram] = useState(searchParams.get('program') || 'All programs');
 
@@ -79,28 +79,26 @@ function Courses() {
   const enrolledCount = courses.filter((course) => course.isEnrolled).length;
 
   return (
-    <section className="courses-page workspace-page">
+    <section className="courses-page blackboard-courses-page workspace-page">
       <div className="container workspace-stack">
-        <PageHeader
-          className="page-header--courses"
-          eyebrow="Course Directory"
-          title="Every enrolled class should give the learner notes, PDFs, podcasts, MCQs, and past-paper support."
-          description="StudyLink now treats every course as a full study hub so students can move from confusion to revision, peer support, and guided AI help without leaving the platform."
-          stats={[
-            { value: courses.length, label: 'Course hubs' },
-            { value: enrolledCount, label: 'My enrolled courses' },
-            { value: courses.reduce((sum, course) => sum + (course.podcastCount || 0), 0), label: 'Podcast supports' },
-          ]}
-        />
+        <header className="blackboard-page-heading">
+          <div>
+            <p className="blackboard-page-kicker">StudyLink workspace</p>
+            <h1>Courses</h1>
+            <p>Find your enrolled classes and open their study hubs.</p>
+            <WorkspaceToday />
+          </div>
+          <Link to="/schools" className="blackboard-catalog-link">Browse schools <span aria-hidden="true">→</span></Link>
+        </header>
 
-        <section className="workspace-toolbar library-toolbar">
+        <section className="blackboard-course-filters" aria-label="Search and filter courses">
           <label className="form-group">
-            Search courses
+            Search your courses
             <input
               type="text"
               value={searchTerm}
               onChange={(event) => setSearchTerm(event.target.value)}
-              placeholder="Search by course, school, program, or support topic"
+              placeholder="Search by course, school, or programme"
               className="search-input"
             />
           </label>
@@ -125,64 +123,48 @@ function Courses() {
           </label>
         </section>
 
+        <div className="blackboard-course-list-toolbar">
+          <p><strong>{filteredCourses.length}</strong> {filteredCourses.length === 1 ? 'result' : 'results'} <span>·</span> {enrolledCount} enrolled</p>
+          <div className="blackboard-course-view-toggle" role="group" aria-label="Course display">
+            <button type="button" aria-label="List view" aria-pressed={courseView === 'list'} onClick={() => setCourseView('list')} title="List view">☷</button>
+            <button type="button" aria-label="Grid view" aria-pressed={courseView === 'grid'} onClick={() => setCourseView('grid')} title="Grid view">▦</button>
+          </div>
+        </div>
+
         {loading ? (
-          <div className="workspace-loading-card">
+          <div className="notification-center-empty" role="status">
             <p>Loading course catalog...</p>
           </div>
         ) : filteredCourses.length === 0 ? (
-          <Card.Empty message="No courses match your search and filters." />
+          <div className="notification-center-empty">
+            <h2>No courses match your filters</h2>
+            <p>Try a different search term, school, or programme.</p>
+          </div>
         ) : (
-          <div className="course-showcase-grid">
-            {filteredCourses.map((course) => (
-              <Card key={`${course.code}-${course.id}`} variant="elevated" className="course-showcase-card" data-school-category={getCardCategory(course.school || course.category)}>
-                <Card.Media src={course.image} alt={course.title} className="course-image" placeholder={<span>{course.code}</span>} />
-                <Card.Body className="course-card-body">
-                  <Card.Header
-                    overline={course.code}
-                    title={course.title}
-                    subtitle={course.school}
-                    trailing={<span className="course-level-badge">{course.level}</span>}
-                  />
-                  <div>
-                    <p className="course-description">{course.description}</p>
-                  </div>
-
-                  <Card.Meta className="course-meta-grid">
-                    <div>
-                      <span className="mini-label">Program</span>
-                      <strong>{course.program}</strong>
-                    </div>
-                    <div>
-                      <span className="mini-label">Support focus</span>
-                      <strong>{course.supportFocus}</strong>
-                    </div>
-                    <div>
-                      <span className="mini-label">PDFs & Notes</span>
-                      <strong>{(course.pdfCount || 0) + (course.noteCount || 0)}</strong>
-                    </div>
-                    <div>
-                      <span className="mini-label">Podcasts</span>
-                      <strong>{course.podcastCount || 0}</strong>
-                    </div>
-                  </Card.Meta>
-                </Card.Body>
-
-                <Card.Footer className="course-card-actions">
-                    <Link to={`/courses/${course.id}`} className="button button-secondary">
-                      Open course hub
-                    </Link>
-                    <Link to={`/ask-ai?course=${encodeURIComponent(course.code)}`} className="button button-secondary">
-                      Ask StudyLink AI
-                    </Link>
-                    <button
-                      type="button"
-                      onClick={() => handleEnroll(course)}
-                      className={`button ${course.isEnrolled ? 'button-dark' : 'button-primary'}`}
-                    >
-                      {course.isEnrolled ? 'Enrolled' : 'Enroll now'}
-                    </button>
-                </Card.Footer>
-              </Card>
+          <div className={`blackboard-course-list${courseView === 'grid' ? ' is-grid' : ''}`}>
+            {filteredCourses.map((course, index) => (
+              <article key={`${course.code}-${course.id}`} className="blackboard-course-card" data-course-accent={index % 4}>
+                <div className="blackboard-course-copy">
+                  <p className="blackboard-course-id">ID: {course.code}</p>
+                  <h2><Link to={`/courses/${course.id}`}>{course.code}</Link></h2>
+                  <p className="blackboard-course-title">{course.title}</p>
+                  <p className="blackboard-course-meta">
+                    {[course.school, course.program, course.level].filter(Boolean).join(' · ') || 'StudyLink course'}
+                  </p>
+                </div>
+                <div className="blackboard-course-actions">
+                  <Link to={`/courses/${course.id}`} className="blackboard-course-open">Open course</Link>
+                  <Link to={`/ask-ai?course=${encodeURIComponent(course.code)}`} className="blackboard-course-more">StudyLink AI</Link>
+                  <button
+                    type="button"
+                    onClick={() => handleEnroll(course)}
+                    className="blackboard-course-enroll"
+                    disabled={Boolean(course.isEnrolled)}
+                  >
+                    {course.isEnrolled ? 'Enrolled' : 'Enroll'}
+                  </button>
+                </div>
+              </article>
             ))}
           </div>
         )}

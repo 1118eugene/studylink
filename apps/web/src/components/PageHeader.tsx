@@ -1,4 +1,5 @@
 import type { ReactNode } from 'react';
+import WorkspaceToday from './WorkspaceToday';
 
 type PageHeaderStat = {
   label: string;
@@ -32,6 +33,7 @@ export default function PageHeader({
         {eyebrow ? <p className="sl-page-header-eyebrow">{eyebrow}</p> : null}
         <h1>{title}</h1>
         {description ? <p className="sl-page-header-description">{description}</p> : null}
+        <WorkspaceToday />
       </div>
       {stats.length ? (
         <dl className="sl-page-header-stats">

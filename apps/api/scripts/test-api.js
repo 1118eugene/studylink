@@ -7,6 +7,7 @@ import net from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { buildCourseStarterMaterials, buildLocalStudyReply } from '@studylink/shared';
 
 const scriptDirectory = path.dirname(fileURLToPath(import.meta.url));
 const apiDirectory = path.resolve(scriptDirectory, '..');
@@ -27,6 +28,24 @@ assert.match(missingProductionSecret.stderr, /AUTH_SECRET must be configured bef
 process.env.AUTH_SECRET = authSecret;
 const { createAuthToken, hashPassword, verifyAuthToken, verifyPassword } = await import('../backend/lib/auth.js');
 const { isAiEnabled } = await import('../backend/ai/gateway.js');
+const starterMaterials = buildCourseStarterMaterials({
+  code: 'TEST101',
+  title: 'Foundations of Biology',
+  topics: ['Cell membranes', 'Cellular transport'],
+  objectives: ['Explain membrane structure', 'Compare transport mechanisms'],
+});
+assert.equal(starterMaterials.length, 9, 'courses should have a starter study aid for each material category');
+assert.ok(starterMaterials.every((material) => material.official === false), 'generated course material must be labeled nonofficial');
+const starterNotes = starterMaterials.find((material) => material.type === 'Notes');
+assert.ok(starterNotes.body.some((line) => line.includes('Cell membranes') && line.includes('Cellular transport')), 'starter notes should use the provided course topics');
+const starterPlan = starterMaterials.find((material) => material.type === 'Study plan');
+assert.ok(starterPlan.body.some((line) => line.includes('Cell membranes') && line.includes('Cellular transport')), 'starter study plans should be sequenced around the provided topics');
+const localFollowUp = buildLocalStudyReply({
+  question: 'Why does this matter?',
+  course: { code: 'TEST101', title: 'Foundations of Biology', topics: ['Cell membranes'] },
+  history: [{ role: 'user', content: 'Explain cell membranes.' }],
+});
+assert.ok(localFollowUp.includes('Cell membranes'), 'local tutor follow-ups should retain the prior topic');
 const previousAiEnabled = process.env.AI_ENABLED;
 process.env.AI_ENABLED = 'false';
 assert.equal(isAiEnabled(), false, 'AI_ENABLED=false must disable provider requests');
@@ -78,9 +97,13 @@ async function request(baseUrl, endpoint, { token, method = 'GET', body } = {}) 
   const response = await fetch(`${baseUrl}${endpoint}`, {
     method,
     headers,
+    redirect: 'manual',
     body: body === undefined ? undefined : JSON.stringify(body),
   });
   const text = await response.text();
+  if (response.status >= 300 && response.status < 400) {
+    return { response, payload: { location: response.headers.get('location') || null, redirect: true } };
+  }
   let payload = {};
   if (text) {
     try {
@@ -189,6 +212,7 @@ async function main() {
       AI_ENABLED: 'true',
       AI_PROVIDER_URL: `http://127.0.0.1:${providerPort}/study`,
       AI_PROVIDER_KEY: 'studylink-test-provider-key',
+      AI_PROVIDER_MODEL: 'studylink-test-model',
     },
     stdio: ['ignore', 'pipe', 'pipe'],
   });
@@ -229,7 +253,8 @@ async function main() {
     assert.ok(Number.isFinite(Date.parse(publicAiStatus.statusCheckedAt)));
     assert.equal(publicAiStatus.externalRequestsTracked, false);
     assert.equal('curatedLinks' in publicAiStatus, false);
-    await expectStatus(baseUrl, '/api/downloads/studylink-android.apk', 302, { token });
+    const appDownloadRedirect = await expectStatus(baseUrl, '/api/downloads/studylink-android.apk', 302, { token: adminToken });
+    assert.equal(appDownloadRedirect.location, `${baseUrl}/install`, 'app download route should lead to the real PWA installation page, not a placeholder APK');
     await expectStatus(baseUrl, `/api/admin/users/${adminLogin.user.id}/role`, 400, {
       token: adminToken,
       method: 'PATCH',
@@ -356,23 +381,78 @@ async function main() {
     assert.ok(profileAuditPayload.fields.includes('profileVisibility'));
     assert.ok(profileAuditPayload.fields.includes('notificationPreferences'));
     assert.equal(profileAuditPayload.profileVisibility, undefined, 'audit payloads must not include the preference values');
+    const profileExport = await expectStatus(baseUrl, '/api/profile/export', 200, { token: student1Token });
+    assert.equal(profileExport.profile.user.email, student1Signup.user.email);
+    assert.ok(Array.isArray(profileExport.notifications));
+    assert.ok(Array.isArray(profileExport.aiInteractions));
+    assert.ok(Array.isArray(profileExport.reports));
+    assert.equal(JSON.stringify(profileExport).includes('password_hash'), false, 'profile exports must not include password hashes');
 
     const courses = (await expectStatus(baseUrl, '/api/courses', 200, { token: student1Token })).courses;
     assert.ok(courses.length > 0, 'default local courses should be available');
     const aiCourse = courses[0];
+    const aiResource = await expectStatus(baseUrl, '/api/resources', 201, {
+      token: student1Token,
+      method: 'POST',
+      body: {
+        title: 'AI context test note',
+        resourceType: 'Note',
+        url: 'https://example.test/ai-context-note',
+        description: 'Synthetic resource metadata for Test Student One at student1@test.studylink.local.',
+        usageNotes: 'Used only by the API integration test.',
+        audience: 'Test students',
+        sourceNote: 'Synthetic test content.',
+        courseCode: aiCourse.code,
+      },
+    });
     const aiPrompt = `Explain this to Test Student One at student1@test.studylink.local: ${'x'.repeat(2200)}`;
+    const aiHistory = [
+      { role: 'user', content: 'I am confused about this topic, Test Student One.' },
+      { role: 'assistant', content: 'Which step is unclear?' },
+    ];
+    await expectStatus(baseUrl, '/api/ai/ask', 400, {
+      token: student1Token,
+      method: 'POST',
+      body: { courseCode: aiCourse.code, prompt: 'Explain this.', messages: Array(13).fill({ role: 'user', content: 'Too many turns.' }) },
+    });
+    await expectStatus(baseUrl, '/api/ai/ask', 400, {
+      token: student1Token,
+      method: 'POST',
+      body: { courseCode: aiCourse.code, prompt: 'Explain this.', messages: [{ role: 'system', content: 'Invalid role.' }] },
+    });
     const aiResult = await expectStatus(baseUrl, '/api/ai/ask', 200, {
       token: student1Token,
       method: 'POST',
-      body: { courseCode: aiCourse.code, prompt: aiPrompt },
+      body: { courseCode: aiCourse.code, prompt: aiPrompt, messages: aiHistory },
     });
     assert.equal(aiResult.courseCode, aiCourse.code);
     assert.ok(aiResult.reply.includes('[redacted name]'));
     assert.equal(aiResult.reply.includes('student1@test.studylink.local'), false);
     assert.equal(lastProviderRequest.course.title, aiCourse.title);
+    assert.equal(lastProviderRequest.model, 'studylink-test-model');
     assert.equal(lastProviderRequest.prompt.includes('Test Student One'), false);
     assert.equal(lastProviderRequest.prompt.includes('student1@test.studylink.local'), false);
     assert.ok(lastProviderRequest.prompt.length <= 2000, 'AI gateway must apply a prompt length limit');
+    assert.ok(Array.isArray(lastProviderRequest.messages), 'provider request must include conversation turns');
+    assert.equal(lastProviderRequest.messages.at(-1).role, 'user');
+    assert.equal(lastProviderRequest.messages.at(-1).content.includes('Test Student One'), false);
+    assert.equal(lastProviderRequest.messages.at(-1).content.includes('student1@test.studylink.local'), false);
+    assert.ok(lastProviderRequest.messages.some((message) => message.role === 'assistant'));
+    assert.ok(lastProviderRequest.messages.every((message) =>
+      !message.content.includes('Test Student One') && !message.content.includes('student1@test.studylink.local')));
+    assert.ok(Array.isArray(lastProviderRequest.resources), 'provider request must include course resource context');
+    assert.ok(
+      lastProviderRequest.resources.some((resource) => resource.title === 'AI context [redacted name] note'),
+      `provider request should include course resource context: ${JSON.stringify(lastProviderRequest.resources)}`,
+    );
+    assert.ok(lastProviderRequest.resources.every((resource) =>
+      !JSON.stringify(resource).includes('Test Student One')
+      && !JSON.stringify(resource).includes('student1@test.studylink.local')),
+    'resource metadata must redact known account details before leaving the gateway');
+    await expectStatus(baseUrl, `/api/resources/${aiResource.resource.id}`, 204, {
+      token: student1Token,
+      method: 'DELETE',
+    });
     providerUnavailable = true;
     await expectStatus(baseUrl, '/api/ai/ask', 503, {
       token: student1Token,
@@ -672,7 +752,17 @@ async function main() {
       body: { fullName: 'Rate Limited Student', email: 'signup-rate-limited@test.studylink.local', password: 'LocalTestStudent!123' },
     });
 
-    console.log('API integration tests passed: authentication, AI gateway privacy/failure handling, course/group/session rules, resources/uploads, moderation/audit, notifications, and profile preferences.');
+    const deletion = await expectStatus(baseUrl, '/api/profile', 200, {
+      token: student1Token,
+      method: 'DELETE',
+    });
+    assert.match(deletion.message, /account has been deleted/i);
+    await expectStatus(baseUrl, '/api/profile', 401, { token: student1Token });
+    const deletionAudit = (await expectStatus(baseUrl, '/api/admin/audit', 200, { token: adminToken })).events
+      .find((event) => event.action === 'account_deleted');
+    assert.ok(deletionAudit, 'account deletions should be audited');
+
+    console.log('API integration tests passed: authentication, AI gateway privacy/failure handling, course/group/session rules, resources/uploads, moderation/audit, notifications, profile preferences, data export, and account deletion.');
   } finally {
     if (child.exitCode === null) {
       const stopped = new Promise((resolve) => child.once('exit', resolve));

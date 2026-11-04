@@ -5,6 +5,7 @@ import { buildMergedCourses, getAllCatalogResources, getCatalogCourseByCode, get
 import { Card } from '../components/Card';
 import PageHeader from '../components/PageHeader';
 import { addNotification } from '../lib/notifications';
+import WorkspaceTabs from '../components/WorkspaceTabs';
 
 type ResourceItem = {
   id: string | number;
@@ -82,6 +83,7 @@ function LearningHub() {
   const [searchParams, setSearchParams] = useSearchParams();
   const initialView = searchParams.get('view') || 'library';
   const [selectedView, setSelectedView] = useState(initialView);
+  const [showResourceForm, setShowResourceForm] = useState(false);
   const [catalogCourses, setCatalogCourses] = useState<any[]>([]);
   const [apiLibraryResources, setApiLibraryResources] = useState<any[]>([]);
   const [allResources, setAllResources] = useState<ResourceItem[]>([]);
@@ -407,6 +409,13 @@ function LearningHub() {
         : selectedView === 'practice'
           ? 'Practice and past papers'
           : 'All shared resources';
+  const learningTabs = [
+    { id: 'library', label: 'My library', count: libraryResources.length },
+    { id: 'resources', label: 'All resources', count: allResources.length },
+    { id: 'notes', label: 'Notes and PDFs', count: allResources.filter((resource) => ['Notes', 'PDFs'].includes(resource.category || '')).length },
+    { id: 'podcasts', label: 'Audio', count: allResources.filter((resource) => resource.category === 'Podcasts').length },
+    { id: 'practice', label: 'Practice', count: allResources.filter((resource) => ['MCQs', 'Past papers'].includes(resource.category || '')).length },
+  ];
 
   return (
     <section className="workspace-page">
@@ -414,36 +423,41 @@ function LearningHub() {
         <PageHeader
           className="page-header--learning-hub"
           eyebrow="Learning Hub"
-          title="Central library for notes, PDFs, quizzes, and shared study resources."
-          description="Open what you need quickly and keep study materials in one place."
+          title="Your learning library"
+          description="Keep course materials together, find a useful resource quickly, and save what you want to revisit."
           stats={[
             { value: libraryResources.length, label: 'Library-ready resources' },
             { value: allResources.length, label: 'All learning resources' },
           ]}
         />
 
-        <section className="workspace-toolbar">
+        <WorkspaceTabs
+          label="Learning hub sections"
+          tabs={learningTabs}
+          selected={selectedView}
+          onSelect={updateView}
+        />
+
+        <section className="workspace-toolbar learning-section-heading">
           <div>
             <h2>{viewTitle}</h2>
-            <p>Choose the learning area you want without leaving the same workspace.</p>
+            <p>{selectedView === 'library' ? 'A focused shelf of materials from your courses and saved resources.' : 'Browse shared learning material by course, school, or type.'}</p>
           </div>
           <div className="toolbar-actions">
-            <label className="form-group">
-              Learning Hub view
-              <select value={selectedView} onChange={(event) => updateView(event.target.value)} className="filter-select">
-                <option value="library">My Library</option>
-                <option value="resources">All Resources</option>
-                <option value="notes">Notes and PDFs</option>
-                <option value="podcasts">Podcasts</option>
-                <option value="practice">Practice and Past Papers</option>
-              </select>
-            </label>
             <Link to="/courses" className="button button-primary">Open courses</Link>
+            <button type="button" className="button button-secondary" onClick={() => setShowResourceForm((current) => !current)} aria-expanded={showResourceForm} aria-controls="learning-resource-form">
+              {showResourceForm ? 'Close upload form' : 'Add a resource'}
+            </button>
           </div>
         </section>
 
-        <section className="resource-upload-panel">
-          <h3>Add or upload a resource</h3>
+        {showResourceForm ? <section className="resource-upload-panel" id="learning-resource-form">
+          <div className="section-header">
+            <div>
+              <h3>Add or upload a resource</h3>
+              <p>Share a useful, attributed resource with the right course.</p>
+            </div>
+          </div>
           <div className="resource-upload-fields">
             <label htmlFor="learning-resource-title">Title</label>
             <input
@@ -497,7 +511,7 @@ function LearningHub() {
             </button>
             {resourceUploadStatus ? <p className="resource-upload-status" role="status" aria-live="polite">{resourceUploadStatus}</p> : null}
           </div>
-        </section>
+        </section> : null}
 
         <section className="workspace-toolbar library-toolbar">
           <label className="form-group">

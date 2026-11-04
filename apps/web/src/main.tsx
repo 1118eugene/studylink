@@ -7,6 +7,7 @@ import { ToastProvider } from './context/ToastContext';
 import './styles/tokens.css';
 import './styles/card-system.css';
 import './index.css';
+import './styles/blackboard.css';
 
 if (import.meta.env.PROD && 'serviceWorker' in navigator) {
   navigator.serviceWorker.register('/sw.js').catch((error: unknown) => {

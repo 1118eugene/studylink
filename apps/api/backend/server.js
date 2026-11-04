@@ -543,6 +543,7 @@ app.post('/api/auth/logout', (_req, res) => {
 
 function getPublicAiProviderStatus() {
   const gateway = getAiGatewayStatus();
+  const providerReady = gateway.enabled && gateway.configured;
   return {
     actor: 'external-ai-provider',
     actorType: 'external service',
@@ -551,10 +552,10 @@ function getPublicAiProviderStatus() {
     statusCheckedAt: new Date().toISOString(),
     enabled: gateway.enabled,
     configured: gateway.configured,
-    mode: gateway.enabled ? 'provider-gateway' : 'curated-prototype',
-    responseSource: gateway.enabled ? 'External provider through StudyLink gateway' : 'Local course guidance and curated resources',
+    mode: providerReady ? 'provider-gateway' : 'curated-prototype',
+    responseSource: providerReady ? 'External provider through StudyLink gateway' : 'Local course guidance and curated resources',
     externalRequestsTracked: false,
-    promptPrivacy: gateway.enabled
+    promptPrivacy: providerReady
       ? 'StudyLink redacts your account name and email before sending the prompt.'
       : 'Student prompts are not sent to an external AI provider.',
   };
@@ -565,8 +566,9 @@ app.get('/api/ai/status', (_req, res) => {
 });
 
 app.get('/api/downloads/studylink-android.apk', (_req, res) => {
-  const apkUrl = 'https://example.com/downloads/studylink-android.apk';
-  return res.redirect(302, apkUrl);
+  const installOrigin = String(process.env.CORS_ORIGIN || '').split(',')[0].trim();
+  const installUrl = installOrigin ? `${installOrigin.replace(/\/+$/, '')}/install` : '/install';
+  return res.redirect(302, installUrl);
 });
 
 app.get('/api/profile', requireAuth, async (req, res) => {
@@ -1241,12 +1243,17 @@ app.delete('/api/groups/:id/enroll', requireAuth, async (req, res) => {
   return res.json({ group: toGroupSummary(updated) });
 });
 
-// Prototype AI fetcher endpoint - returns curated/stubbed links for a course/topic
+// Course-aware AI tutor endpoint with a provider-backed response.
 app.post('/api/ai/ask', requireAuth, reportRateLimiter, async (req, res) => {
-  const { courseCode, prompt } = req.body || {};
+  const { courseCode, prompt, messages } = req.body || {};
   if (typeof courseCode !== 'string' || !courseCode.trim() || courseCode.length > 20
       || typeof prompt !== 'string' || !prompt.trim()) {
     return res.status(400).json({ message: 'Choose a course and enter a study question.' });
+  }
+  if (messages !== undefined && (!Array.isArray(messages) || messages.length > 12
+      || messages.some((message) => !message || !['user', 'assistant'].includes(message.role)
+        || typeof message.content !== 'string' || message.content.length > 2000))) {
+    return res.status(400).json({ message: 'Conversation history is invalid or too long. Start a new study chat.' });
   }
 
   const selectedCourse = (await listCourses(req.user.id))
@@ -1256,6 +1263,8 @@ app.post('/api/ai/ask', requireAuth, reportRateLimiter, async (req, res) => {
   }
 
   const safePrompt = prepareAiPrompt(prompt, req.user);
+  const courseDetails = await loadCourseDetails(selectedCourse.id, req.user.id);
+  const courseResources = Array.isArray(courseDetails?.resources) ? courseDetails.resources.slice(0, 12) : [];
   if (!isAiEnabled()) {
     await logAiInteraction(req, selectedCourse.code, safePrompt, 'disabled');
     return res.status(503).json({ message: 'StudyLink AI is currently disabled. Use the course resources or try again later.' });
@@ -1266,6 +1275,8 @@ app.post('/api/ai/ask', requireAuth, reportRateLimiter, async (req, res) => {
       courseCode: selectedCourse.code,
       courseTitle: selectedCourse.title,
       prompt: safePrompt,
+      messages,
+      resources: courseResources,
       user: req.user,
     });
     await logAiInteraction(req, selectedCourse.code, safePrompt, 'ok');

@@ -27,9 +27,12 @@ type ProviderStatus = {
   actorType: string;
   mode: string;
   connected: boolean;
+  enabled: boolean;
+  configured: boolean;
   lastSeenAt: string | null;
   statusCheckedAt: string;
   responseSource: string;
+  promptPrivacy: string;
   externalRequestsTracked: boolean;
   curatedLinks: number;
   flaggedLinks: number;
@@ -100,9 +103,9 @@ export default function AdminAiProvider() {
         <PageHeader
           eyebrow="External actor · AI Provider"
           title="AI service and provider status"
-          description="Monitor the current AI support mode, privacy boundary, saved curated links, and curation flags. This screen reports what the prototype actually runs; it does not simulate provider uptime or request counts."
+          description="Monitor the configured AI support mode, privacy boundary, saved curated links, and curation flags. Provider connectivity is verified when a request runs, not by this status page."
           stats={[
-            { label: 'Provider connection', value: provider?.connected ? 'Connected' : 'Not connected' },
+            { label: 'External provider', value: provider?.enabled && provider.configured ? 'Ready' : provider?.enabled ? 'Needs configuration' : 'Disabled' },
             { label: 'Saved curated links', value: provider?.curatedLinks ?? '—' },
             { label: 'Flagged links', value: provider?.flaggedLinks ?? '—' },
           ]}
@@ -118,27 +121,40 @@ export default function AdminAiProvider() {
               <div className="section-header">
                 <div>
                   <p className="workspace-eyebrow">Current implementation</p>
-                  <h2>{provider.connected ? 'Provider connection active' : 'External AI provider is not connected'}</h2>
+                  <h2>
+                    {provider.enabled && provider.configured
+                      ? 'External provider is enabled'
+                      : provider.enabled
+                        ? 'External provider needs configuration'
+                        : 'External provider is disabled'}
+                  </h2>
                 </div>
-                <span className={`dashboard-status-pill ${provider.connected ? 'dashboard-status-ok' : 'dashboard-status-limited'}`}>
-                  {provider.connected ? 'Connected' : 'Prototype mode'}
+                <span className={`dashboard-status-pill ${provider.enabled && provider.configured ? 'dashboard-status-ok' : 'dashboard-status-limited'}`}>
+                  {provider.enabled && provider.configured ? 'Configured' : 'Local guidance'}
                 </span>
               </div>
-              <p>{provider.responseSource}. StudyLink AI currently uses course guidance and curated resources in the app; it does not call an external model or provider.</p>
+              <p>{provider.responseSource}. The status page does not probe the provider; a real request verifies whether the configured endpoint is reachable.</p>
               <div className="dashboard-detail-grid">
-                <StatusRow label="Provider gateway" value={provider.connected ? 'Configured' : 'No external gateway configured'} />
-                <StatusRow label="Provider last seen" value={provider.lastSeenAt ? new Date(provider.lastSeenAt).toLocaleString() : 'Never connected'} />
+                <StatusRow label="Gateway enabled" value={provider.enabled ? 'Yes' : 'No'} />
+                <StatusRow label="Provider endpoint and key" value={provider.configured ? 'Configured on API' : 'Not configured'} />
+                <StatusRow label="Last successful provider request" value={provider.lastSeenAt ? new Date(provider.lastSeenAt).toLocaleString() : 'Not monitored'} />
                 <StatusRow label="Status last checked" value={new Date(provider.statusCheckedAt).toLocaleString()} />
                 <StatusRow label="Response mode" value={provider.mode} />
-                <StatusRow label="Student prompt privacy" value="No student prompt is sent to an external provider" />
+                <StatusRow label="Student prompt privacy" value={provider.promptPrivacy} />
                 <StatusRow label="External AI request analytics" value={provider.externalRequestsTracked ? 'Available' : 'Not applicable; no provider connection'} />
                 <StatusRow label="Application API" value={health.status} />
                 <StatusRow label="Database adapter" value={health.database} />
               </div>
-              <div className="dashboard-notice">
-                <strong>Deployment and report gap</strong>
-                <p>The report describes an optional provider behind a privacy gateway. The prototype gateway and provider integration are not implemented yet; do not treat curated links or local guidance as a live AI-provider response.</p>
-              </div>
+              {!provider.enabled || !provider.configured ? (
+                <div className="dashboard-notice">
+                  <strong>External AI setup required</strong>
+                  <p>
+                    To enable an external provider, configure <code>AI_ENABLED=true</code>, <code>AI_PROVIDER_URL</code>, and
+                    {' '}<code>AI_PROVIDER_KEY</code> in the API host’s private environment. Never place the provider key in the web app.
+                    Students can still generate clearly labeled local course guidance without sending their prompts externally.
+                  </p>
+                </div>
+              ) : null}
             </section>
 
             <section className="dashboard-layout">

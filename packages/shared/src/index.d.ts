@@ -54,6 +54,50 @@ export declare const designTokens: {
   readonly typography: Readonly<Record<'cardTitle' | 'body' | 'meta' | 'overline', number>>;
 };
 
+export declare const studyAssistantModes: ReadonlyArray<{
+  readonly id: 'explain' | 'notes' | 'quiz' | 'study-plan' | 'summarize';
+  readonly label: string;
+  readonly prompt: string;
+}>;
+
+export type CourseStarterMaterial = {
+  type: string;
+  title: string;
+  description: string;
+  body: string[];
+  official: false;
+};
+
+export type StudyAssistantCourse = {
+  code?: string;
+  title?: string;
+  name?: string;
+  description?: string;
+  topics?: string[];
+  objectives?: string[];
+};
+
+export type StudyAssistantResource = {
+  title?: string;
+  type?: string;
+  resource_type?: string;
+  description?: string;
+};
+
+export type StudyAssistantMessage = {
+  role: 'user' | 'assistant';
+  content: string;
+};
+
+export declare function buildLocalStudyReply(input: {
+  question: string;
+  course?: StudyAssistantCourse;
+  resources?: StudyAssistantResource[];
+  history?: StudyAssistantMessage[];
+}): string;
+
+export declare function buildCourseStarterMaterials(course?: StudyAssistantCourse): CourseStarterMaterial[];
+
 export type CreateContentReportRequest = {
   contentType: ReportContentType;
   contentId: number;

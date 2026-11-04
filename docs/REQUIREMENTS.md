@@ -16,7 +16,7 @@ Plus: secure sign-in and role-based access control.
 ## 2. Actors
 
 - **Student** (can become a group owner by creating a group)
-- **Administrator** (moderation, users and roles, audit log)
+- **Moderator/Administrator** (moderation; administrators also manage users and roles and review the audit log)
 - **AI Provider** (external; reached only through a gateway)
 
 Notifications are a **process inside the system**, not an actor.
@@ -66,7 +66,7 @@ Notifications are a **process inside the system**, not an actor.
 | SCHOOLS | `schools` | |
 | COURSES | `courses` | Also `programs`, `years`, and `semesters` exist (keep). |
 | ENROLMENTS | `course_enrollments` | |
-| USERS | `users` | Must have role (`student`/`admin`), status, `password_hash`, school/programme, visibility. |
+| USERS | `users` | Must have role (`student`/`moderator`/`admin`), status, `password_hash`, school/programme, visibility. |
 | RESOURCES | `resources`, `course_resources` | Needs type, `source_note`, uploader, and status. |
 | STUDY_GROUPS | `study_groups` | Name, goal, rules/requirements, capacity, join type, owner, course. |
 | GROUP_MEMBERS | `group_enrollments` | Role and `joined_at`. |

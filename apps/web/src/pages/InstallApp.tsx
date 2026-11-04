@@ -7,6 +7,12 @@ type InstallPromptEvent = Event & {
   userChoice: Promise<{ outcome: 'accepted' | 'dismissed'; platform: string }>;
 };
 
+declare global {
+  interface Window {
+    studylinkInstallPrompt?: InstallPromptEvent;
+  }
+}
+
 function isInstalled() {
   return window.matchMedia('(display-mode: standalone)').matches;
 }
@@ -17,27 +23,34 @@ export default function InstallApp() {
   const [message, setMessage] = useState('');
 
   useEffect(() => {
-    const handleInstallAvailable = (event: Event) => {
-      event.preventDefault();
-      setInstallPrompt(event as InstallPromptEvent);
+    if (window.studylinkInstallPrompt) {
+      setInstallPrompt(window.studylinkInstallPrompt);
+    }
+    const handleInstallAvailable = () => {
+      if (window.studylinkInstallPrompt) {
+        setInstallPrompt(window.studylinkInstallPrompt);
+      }
     };
     const handleInstalled = () => {
       setInstalled(true);
       setInstallPrompt(null);
+      window.studylinkInstallPrompt = undefined;
       setMessage('StudyLink is installed on this device.');
     };
 
-    window.addEventListener('beforeinstallprompt', handleInstallAvailable);
+    window.addEventListener('studylink-install-available', handleInstallAvailable);
     window.addEventListener('appinstalled', handleInstalled);
     return () => {
-      window.removeEventListener('beforeinstallprompt', handleInstallAvailable);
+      window.removeEventListener('studylink-install-available', handleInstallAvailable);
       window.removeEventListener('appinstalled', handleInstalled);
     };
   }, []);
 
   async function installApp() {
     if (!installPrompt) {
-      setMessage('Use your browser menu to choose “Add to Home Screen” or “Install app”.');
+      setMessage(import.meta.env.DEV
+        ? 'This development server cannot be installed. Open the production StudyLink site over HTTPS, then use your browser menu to install the app.'
+        : 'Use your browser menu to choose “Add to Home Screen” or “Install app”. The site must be opened over HTTPS.');
       return;
     }
 
@@ -45,6 +58,7 @@ export default function InstallApp() {
       await installPrompt.prompt();
       const choice = await installPrompt.userChoice;
       setInstallPrompt(null);
+      window.studylinkInstallPrompt = undefined;
       setMessage(choice.outcome === 'accepted'
         ? 'StudyLink is being installed on this device.'
         : 'Installation was cancelled. You can install StudyLink later from your browser menu.');
@@ -74,8 +88,8 @@ export default function InstallApp() {
 
         {message ? <p className="install-status" role="status">{message}</p> : null}
         <p className="install-download-note">
-          Use the browser install flow for the best experience on Android, iPhone, and desktop.
-          If a dedicated APK is published later, it will be linked here from the public download route.
+          StudyLink installs from its production website as a web app; it does not download an APK file.
+          The site must be deployed over HTTPS. A signed native Android APK is not published yet.
         </p>
 
         <div className="install-instructions">
@@ -85,7 +99,7 @@ export default function InstallApp() {
             <li><strong>iPhone or iPad:</strong> open this page in Safari, tap Share, then choose “Add to Home Screen”.</li>
             <li><strong>Desktop:</strong> use the install icon in the address bar or your browser’s “Install StudyLink” menu item.</li>
           </ul>
-          <p>StudyLink requires an internet connection to sign in and sync your courses, groups, and resources.</p>
+          <p>Local development servers are not installable. Use the deployed HTTPS website; StudyLink requires an internet connection to sign in and sync your courses, groups, and resources.</p>
         </div>
       </Card>
     </section>

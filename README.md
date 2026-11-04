@@ -13,7 +13,7 @@ StudyLink helps students find course peers, organise study groups and sessions, 
 - `apps/web`: React, TypeScript, and Vite frontend.
 - `apps/mobile`: Expo / React Native application for native and web targets.
 - `apps/api`: Express API, PostgreSQL/JSON data adapters, migrations, and API scripts.
-- `packages/shared`: shared API contracts and moderation report constants.
+- `packages/shared`: shared API contracts, moderation constants, and web/mobile study-assistant guidance and starter materials.
 - `docs`: architecture, demos, workflow, and feature traceability.
 
 The moderation workflow lets users report content and gives moderators and admins a queue to review reports and take action. Database support for reports and review workflows is in migrations `007_content_reports.sql` and `008_report_workflows.sql`.
@@ -61,7 +61,7 @@ For local development, run `.\scripts\setup-supabase-env.ps1` in PowerShell. It 
 
 Uploaded files currently use local filesystem storage. Vercel function storage is ephemeral, so configure durable Supabase Storage integration before relying on uploads in a deployed environment.
 
-The public site is installable as a Progressive Web App from `/install`. A standalone Android APK is not currently available; Android users can install the web app from Chrome. iPhone and iPad users can use Safari's Share > Add to Home Screen flow. Play Store and Apple App Store distribution require separately registering and publishing the Expo app.
+StudyLink has two mobile options: install the deployed website as a Progressive Web App from `/install`, or build the separate Expo React Native client in `apps/mobile` for native Android/iOS. The PWA is browser-installed and is not an APK. The Expo app has EAS preview/store profiles, but no signed APK or store release is currently published; native distribution requires an Expo project, a healthy configured API URL, and an authenticated EAS build. See [the mobile setup guide](./apps/mobile/README.md).
 
 ## Database migrations
 

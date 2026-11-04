@@ -5,9 +5,11 @@ import { useAuth } from '../context/AuthContext';
 import { api } from '../services/api';
 import type { Resource } from '../types/api';
 import type { AppNotification } from '../types/api';
-import { platformAlert as Alert } from '../utils/dialogs';
+import { confirmAction, platformAlert as Alert } from '../utils/dialogs';
 import { useMobileTheme } from '../theme';
 import { openSecureResource } from '../utils/externalLinks';
+import * as FileSystem from 'expo-file-system';
+import * as Sharing from 'expo-sharing';
 
 export function ProfileScreen() {
   const { colors, styles, theme, toggleTheme } = useMobileTheme();
@@ -19,6 +21,8 @@ export function ProfileScreen() {
   const [profileVisibility, setProfileVisibility] = useState<'members' | 'private'>('members');
   const [notificationPreferences, setNotificationPreferences] = useState({ groups: true, sessions: true, moderation: true });
   const [saving, setSaving] = useState(false);
+  const [exporting, setExporting] = useState(false);
+  const [deleting, setDeleting] = useState(false);
   const [libraryCount, setLibraryCount] = useState(0);
   const [library, setLibrary] = useState<Resource[]>([]);
   const [notifications, setNotifications] = useState<AppNotification[]>([]);
@@ -41,6 +45,43 @@ export function ProfileScreen() {
   async function save() {
     setSaving(true);
     try { await api.updateProfile({ bio, major, yearOfStudy, program, profileVisibility, notificationPreferences }); Alert.alert('Profile updated', 'Your changes have been saved.'); } catch (error) { Alert.alert('Could not save profile', error instanceof Error ? error.message : 'Please try again.'); } finally { setSaving(false); }
+  }
+  async function exportData() {
+    setExporting(true);
+    try {
+      const result = await api.exportProfile();
+      if (!FileSystem.cacheDirectory) throw new Error('A temporary export location is unavailable.');
+      if (!(await Sharing.isAvailableAsync())) throw new Error('File sharing is not available on this device.');
+      const exportUri = `${FileSystem.cacheDirectory}studylink-data-${Date.now()}.json`;
+      await FileSystem.writeAsStringAsync(exportUri, JSON.stringify(result, null, 2));
+      await Sharing.shareAsync(exportUri, {
+        dialogTitle: 'Export StudyLink data',
+        mimeType: 'application/json',
+        UTI: 'public.json',
+      });
+    } catch (exportError) {
+      Alert.alert('Could not export data', exportError instanceof Error ? exportError.message : 'Please try again.');
+    } finally {
+      setExporting(false);
+    }
+  }
+  async function deleteAccount() {
+    const confirmed = await confirmAction(
+      'Delete your account and data?',
+      'This permanently deletes your StudyLink account and associated profile data. Export your data first if you want to keep a copy.',
+    );
+    if (!confirmed) return;
+
+    setDeleting(true);
+    try {
+      await api.deleteProfile();
+      await signOut();
+      Alert.alert('Account deleted', 'Your StudyLink account has been deleted.');
+    } catch (deleteError) {
+      Alert.alert('Could not delete account', deleteError instanceof Error ? deleteError.message : 'Please try again.');
+    } finally {
+      setDeleting(false);
+    }
   }
   return (
     <ScrollView style={styles.screen} contentContainerStyle={styles.content}>
@@ -113,6 +154,26 @@ export function ProfileScreen() {
           </Pressable>
         ))
         : <Text style={[styles.subtitle, { marginBottom: 20 }]}>Your saved resources will appear here.</Text>}
+      <View style={styles.card}>
+        <Text style={styles.cardTitle}>Privacy and account data</Text>
+        <Text style={[styles.subtitle, { marginTop: 6 }]}>Export a copy of your StudyLink data or permanently delete your account.</Text>
+        <Pressable
+          accessibilityRole="button"
+          style={[styles.secondaryButton, { marginTop: 12, opacity: exporting ? 0.6 : 1 }]}
+          onPress={exportData}
+          disabled={exporting || deleting}
+        >
+          <Text style={styles.secondaryButtonText}>{exporting ? 'Preparing export...' : 'Export my data'}</Text>
+        </Pressable>
+        <Pressable
+          accessibilityRole="button"
+          style={[styles.secondaryButton, { marginTop: 10, borderColor: colors.danger, opacity: deleting ? 0.6 : 1 }]}
+          onPress={deleteAccount}
+          disabled={exporting || deleting}
+        >
+          <Text style={{ color: colors.danger, fontWeight: '700' }}>{deleting ? 'Deleting account...' : 'Delete my account'}</Text>
+        </Pressable>
+      </View>
       <Pressable style={[styles.secondaryButton, { borderColor: colors.borderControl, marginTop: 12 }]} onPress={() => signOut()}>
         <Text style={{ color: colors.danger, fontWeight: '700' }}>Sign out</Text>
       </Pressable>

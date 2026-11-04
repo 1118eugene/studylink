@@ -4,9 +4,10 @@ import { apiFetch } from '../lib/apiClient';
 import { getStoredUser, setStoredAuth } from '../lib/session';
 type LoginProps = {
   onAuthSuccess: () => void;
+  portal?: 'student' | 'admin';
 };
 
-function Login({ onAuthSuccess }: LoginProps) {
+function Login({ onAuthSuccess, portal = 'student' }: LoginProps) {
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [error, setError] = useState('');
@@ -14,8 +15,9 @@ function Login({ onAuthSuccess }: LoginProps) {
   const navigate = useNavigate();
 
   useEffect(() => {
-    if (getStoredUser()) {
-      navigate('/dashboard');
+    const user = getStoredUser();
+    if (user) {
+      navigate(user.role === 'admin' ? '/admin/academic' : '/dashboard', { replace: true });
     }
   }, [navigate]);
 
@@ -43,9 +45,18 @@ function Login({ onAuthSuccess }: LoginProps) {
       }
 
       const data = await response.json();
+      if (portal === 'admin' && data.user?.role !== 'admin') {
+        setError('This account does not have administrator access. Use student sign-in instead.');
+        return;
+      }
+      if (portal === 'student' && data.user?.role === 'admin') {
+        setError('Administrators must sign in through the administrator portal.');
+        return;
+      }
+
       setStoredAuth(data.user, data.token);
       onAuthSuccess();
-      navigate('/dashboard');
+      navigate(portal === 'admin' ? '/admin/academic' : '/dashboard');
     } catch (err) {
       setError('Unable to connect to the backend.');
     }
@@ -55,8 +66,13 @@ function Login({ onAuthSuccess }: LoginProps) {
     <section className="auth-page">
       <div className="auth-container">
         <div className="auth-card">
-          <h1>Welcome back</h1>
-          <p className="auth-subtitle">Sign in to continue to StudyLink</p>
+          <p className="eyebrow">{portal === 'admin' ? 'Administrator portal' : 'Student workspace'}</p>
+          <h1>{portal === 'admin' ? 'Administrator sign in' : 'Welcome back'}</h1>
+          <p className="auth-subtitle">
+            {portal === 'admin'
+              ? 'Sign in with an administrator account to manage StudyLink.'
+              : 'Sign in to continue to your StudyLink courses and study tools.'}
+          </p>
 
           <form onSubmit={handleSubmit} className="auth-form">
             <div className="form-group">
@@ -100,12 +116,25 @@ function Login({ onAuthSuccess }: LoginProps) {
 
             {error ? <p className="auth-error" role="alert">{error}</p> : null}
 
-            <button type="submit" className="button button-primary auth-button">Sign in</button>
+            <button type="submit" className="button button-primary auth-button">
+              {portal === 'admin' ? 'Sign in to administrator portal' : 'Sign in'}
+            </button>
           </form>
 
-          <p className="auth-footer">
-            New to StudyLink? <Link to="/signup" className="auth-link">Create an account</Link>
-          </p>
+          {portal === 'admin' ? (
+            <p className="auth-footer">
+              Student? <Link to="/login" className="auth-link">Use student sign in</Link>
+            </p>
+          ) : (
+            <>
+              <p className="auth-footer">
+                New to StudyLink? <Link to="/signup" className="auth-link">Create an account</Link>
+              </p>
+              <p className="auth-footer">
+                Administrator? <Link to="/admin/login" className="auth-link">Use administrator sign in</Link>
+              </p>
+            </>
+          )}
         </div>
       </div>
     </section>

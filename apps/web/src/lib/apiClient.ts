@@ -1,3 +1,5 @@
+import { getStoredUser } from './session';
+
 const API_BASE = (import.meta.env.VITE_API_URL || '').trim();
 // Prefer a local backend during development when running on localhost
 const FALLBACK_BACKEND = (typeof window !== 'undefined' && (window.location.hostname === 'localhost' || window.location.hostname === '127.0.0.1'))
@@ -70,12 +72,13 @@ export const apiFetch = async (path: string, options: RequestInit = {}): Promise
     const resp = await rawApiFetch(path, options);
     if (resp.ok) return resp;
 
-    if (resp.status === 401 || resp.status === 403) {
+    if (resp.status === 401) {
       if (typeof window !== 'undefined') {
+        const isAdmin = getStoredUser()?.role === 'admin';
         clearSession();
         const currentPath = window.location.pathname;
-        if (currentPath !== '/login' && currentPath !== '/signup') {
-          window.location.replace('/login');
+        if (currentPath !== '/login' && currentPath !== '/admin/login' && currentPath !== '/signup') {
+          window.location.replace(isAdmin ? '/admin/login' : '/login');
         }
       }
     }

@@ -13,6 +13,7 @@ export type MainStackParamList = {
 
 export type MainTabParamList = {
   Home: undefined;
+  Tutor: undefined;
   Groups: undefined;
   Sessions: undefined;
   Resources: undefined;

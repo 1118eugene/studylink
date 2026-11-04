@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { Link } from 'react-router-dom';
 import { loadNotifications, clearNotifications, type NotificationItem } from '../lib/notifications';
 import { apiFetch } from '../lib/apiClient';
 import Modal from './Modal';
@@ -191,8 +192,9 @@ function NotificationBell() {
           }
         }}
         className="notification-toggle button-secondary"
+        aria-label={`Open messages and notifications${unreadCount ? `, ${unreadCount} unread` : ''}`}
       >
-        <span>🔔</span>
+        <span aria-hidden="true">✉</span>
         {unreadCount > 0 ? <span className="notification-count">{unreadCount}</span> : null}
       </button>
       {!isSmallScreen ? (
@@ -204,24 +206,26 @@ function NotificationBell() {
               className="notification-panel"
             >
               <div className="notification-panel-header">
-                <strong>Notifications</strong>
+                <strong>Messages &amp; updates</strong>
                 <button type="button" className="text-button" onClick={() => void clearAllNotifications()}>
                   Clear
                 </button>
               </div>
+              <Link className="notification-panel-inbox-link" to="/messages" onClick={() => setOpen(false)}>Open messages</Link>
               {renderNotifications()}
             </div>
           ) : null}
         </FloatingPortal>
       ) : null}
 
-      <Modal open={showModal} title="Notifications" onClose={() => setShowModal(false)}>
+      <Modal open={showModal} title="Messages & updates" onClose={() => setShowModal(false)}>
         <div className="notification-panel-header">
-          <strong>Notifications</strong>
+          <strong>Messages &amp; updates</strong>
           <button type="button" className="text-button" onClick={() => void clearAllNotifications()}>
             Clear
           </button>
         </div>
+        <Link className="notification-panel-inbox-link" to="/messages" onClick={() => setShowModal(false)}>Open messages</Link>
         {renderNotifications()}
       </Modal>
     </div>

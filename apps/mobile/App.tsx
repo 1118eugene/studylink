@@ -12,6 +12,7 @@ import { SessionsScreen, SessionDetailScreen } from './src/screens/SessionsScree
 import { ResourcesScreen, ResourceDetailScreen } from './src/screens/ResourcesScreen';
 import { ProfileScreen } from './src/screens/ProfileScreen';
 import { AcademicScreen, AcademicCourseDetailScreen } from './src/screens/AcademicScreen';
+import { StudyAssistantScreen } from './src/screens/StudyAssistantScreen';
 import { MobileThemeProvider, useMobileTheme } from './src/theme';
 import type { MainStackParamList, MainTabParamList } from './src/navigation/types';
 
@@ -22,6 +23,7 @@ function MainTabs() {
   const { colors } = useMobileTheme();
   return <Tabs.Navigator screenOptions={{ headerShown: false, tabBarActiveTintColor: colors.navy, tabBarInactiveTintColor: colors.muted, tabBarLabelStyle: { fontWeight: '700' } }}>
     <Tabs.Screen name="Home" component={HomeScreen} />
+    <Tabs.Screen name="Tutor" component={StudyAssistantScreen} options={{ title: 'AI Tutor' }} />
     <Tabs.Screen name="Groups" component={GroupsScreen} />
     <Tabs.Screen name="Sessions" component={SessionsScreen} />
     <Tabs.Screen name="Resources" component={ResourcesScreen} />

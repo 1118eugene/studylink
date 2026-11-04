@@ -37,20 +37,24 @@ Tests use synthetic users, courses, resources, prompts, and an in-process mock A
 
 | Check | Result | Notes |
 |---|---|---|
-| `npm test` | PASS | API integration suite, web production build, mobile typecheck, and web typecheck. |
+| `npm test` | PASS WITH WARNING | API integration suite, web production build, and mobile/web typechecks pass; Vite reports a 506 kB JavaScript chunk over its 500 kB advisory threshold. |
+| `npm run test:e2e` | PASS | StudyLink home page and authenticated course outline → lesson → external-resource flow; verifies no horizontal overflow at 390 px. |
+| `npm run build:mobile` | PASS WITH WARNINGS | Expo web export succeeds; Metro reports unsupported configuration keys, and the bundle is about 1.1 MB. This validates bundling, not a native APK. |
 | JavaScript syntax checks | PASS | `server.js`, `lib/db.js`, `ai/gateway.js`, `migrate-pg.js`, and `test-api.js`. |
-| Live `GET /api/health` | PASS | Returned `{"status":"ok","database":"connected"}` from the configured local API. |
+| Configured local `GET /api/health` | PASS | Previously returned `{"status":"ok","database":"connected"}` from the configured local API; this does not verify the public deployment. |
+| Sample public API `GET /api/health` | FAIL | `https://studylink-kappa.vercel.app/api/health` returned HTTP 500 on 2026-11-05; do not use it as the native app API host. |
 | Login form theme/error check | PASS | Checked both themes in the browser; sign-in text contrast exceeded 7:1 and a synthetic invalid login showed an announced error while preserving entered values. |
 | Demo-server/data check | PASS | No `server.dev.js`, `server.min.js`, `backend/data.json`, or runtime references remain. |
 | Start script | PASS | Root `npm start` starts `apps/api/backend/server.js`. |
-| `npm audit` | PARTIAL | The initial report showed 36 vulnerabilities. A non-breaking `npm audit fix` was applied; the latest full and production-dependency reports show 31 remaining (1 low, 28 moderate, 2 high). |
+| `npm audit` | PARTIAL | Latest full audit: 19 advisories (1 low, 15 moderate, 3 high). High findings include transitive Expo/Metro dependencies and the direct `zod` dependency; review safe compatible fixes and retest before major upgrades. |
 
-The remaining high findings are in the mobile/Expo dependency tree (`image-size` under Metro and PostCSS under Expo Metro). Npm reports that addressing all remaining findings requires a breaking Expo upgrade (`expo@58.0.23`); no force upgrade was applied. Re-evaluate the mobile toolchain upgrade separately and rerun `npm audit`.
+The Expo/PostCSS fix offered by npm requires a breaking Expo upgrade (`expo@58.0.23`); no force upgrade was applied. Re-evaluate the mobile toolchain and `zod` upgrades separately, then rerun `npm audit`.
 
 ## Not yet verified
 
 - Production deployment, live Supabase migration execution, and production CORS/TLS behavior were not exercised in this workspace.
 - The seed script was not run against a database; run it only where the synthetic sample rows are wanted.
 - Real external AI provider connectivity has not been tested; the automated test uses a local synthetic provider.
-- Browser viewport layout was checked at 320, 360, and 390 CSS pixels across public pages and the main workspace routes; no document-level horizontal overflow remained. This is not a substitute for testing on physical phones.
+- Browser viewport layout was checked at 320, 360, and 390 CSS pixels across public pages and the main workspace routes; the authenticated course lesson E2E also verifies 390 px without horizontal overflow. This is not a substitute for testing on physical phones.
+- The Expo React Native client typechecks and has EAS preview/store profiles, but no signed native package has been built or installed on a physical device. The previously documented sample API host returned HTTP 500 from `/api/health`; native builds must use a verified API origin.
 - WCAG 2.2 manual checks, physical-device/browser checks, the 80% participant usability target, and supervisor-approved performance thresholds remain open.

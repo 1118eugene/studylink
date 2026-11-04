@@ -8,6 +8,7 @@ import ThemeToggle from './ThemeToggle';
 const mainNavItems = [
   { label: 'Schools', path: '/schools', icon: '\u{1F3EB}' },
   { label: 'Courses', path: '/courses', icon: '\u{1F4D8}' },
+  { label: 'Messages', path: '/messages', icon: '\u2709' },
   { label: 'Learning Hub', path: '/learning?view=library', icon: '\u{1F4DA}' },
   { label: 'StudyLink AI', path: '/ask-ai', icon: '\u2726' },
   { label: 'Study Groups', path: '/groups', icon: '\u{1F465}' },
@@ -26,6 +27,19 @@ function Sidebar({ onNavigate, collapsed: controlledCollapsed, onCollapseChange 
   const [localCollapsed, setLocalCollapsed] = useState(false);
   const collapsed = controlledCollapsed ?? localCollapsed;
   const currentUser = getStoredUser();
+  const isAdmin = currentUser?.role === 'admin';
+  const isModerator = currentUser?.role === 'moderator';
+  const navigationItems = isAdmin
+    ? [
+      { label: 'Academic Setup', path: '/admin/academic', icon: '\u2699' },
+      { label: 'User Administration', path: '/admin/users', icon: '\u{1F465}' },
+      { label: 'AI Service', path: '/admin/ai-provider', icon: '\u2726' },
+      { label: 'Activity & Audit', path: '/admin/audit', icon: '\u{1F4DC}' },
+      { label: 'Report Queue', path: '/admin/reports', icon: '\u2691' },
+    ]
+    : isModerator
+      ? [...mainNavItems, { label: 'Report Queue', path: '/admin/reports', icon: '\u2691' }]
+      : mainNavItems;
 
   const handleLogout = () => {
     clearStoredAuth();
@@ -36,11 +50,11 @@ function Sidebar({ onNavigate, collapsed: controlledCollapsed, onCollapseChange 
     <aside id="app-navigation" className={collapsed ? 'sidebar sidebar-collapsed' : 'sidebar'}>
       <div className="sidebar-top">
         <div className="sidebar-brand">
-          <Link to="/dashboard" className="logo-brand sidebar-logo-link">
+          <Link to={isAdmin ? '/admin/academic' : '/dashboard'} className="logo-brand sidebar-logo-link">
             <img src={logo} alt="StudyLink logo" className="brand-image sidebar-brand-image" />
             <div className="sidebar-brand-copy">
               <span className="brand-text">StudyLink</span>
-              <span className="sidebar-brand-subtitle">Student workspace</span>
+              <span className="sidebar-brand-subtitle">{isAdmin ? 'Administrator portal' : isModerator ? 'Moderator workspace' : 'Student workspace'}</span>
             </div>
           </Link>
         </div>
@@ -60,8 +74,8 @@ function Sidebar({ onNavigate, collapsed: controlledCollapsed, onCollapseChange 
       </div>
 
       <nav className="sidebar-nav">
-        <p className="sidebar-section-label">Workspace</p>
-        {mainNavItems.map((item) => (
+        <p className="sidebar-section-label">{isAdmin ? 'Administration' : 'Workspace'}</p>
+        {navigationItems.map((item) => (
           <NavLink
             key={item.path}
             to={item.path}
@@ -73,59 +87,6 @@ function Sidebar({ onNavigate, collapsed: controlledCollapsed, onCollapseChange 
             <span className="nav-label">{item.label}</span>
           </NavLink>
         ))}
-        {currentUser?.role === 'admin' || currentUser?.role === 'moderator' ? (
-          <>
-            {currentUser.role === 'admin' ? (
-              <>
-                <NavLink
-                  to="/admin/ai-provider"
-                  className={({ isActive }) => (isActive ? 'sidebar-link active' : 'sidebar-link')}
-                  title={collapsed ? 'AI Service' : undefined}
-                  onClick={onNavigate}
-                >
-                  <span className="sidebar-link-icon" aria-hidden="true">{'\u2726'}</span>
-                  <span className="nav-label">AI Service</span>
-                </NavLink>
-                <NavLink
-                  to="/admin/academic"
-                  className={({ isActive }) => (isActive ? 'sidebar-link active' : 'sidebar-link')}
-                  title={collapsed ? 'Academic Admin' : undefined}
-                  onClick={onNavigate}
-                >
-                  <span className="sidebar-link-icon" aria-hidden="true">{'\u2699'}</span>
-                  <span className="nav-label">Academic Admin</span>
-                </NavLink>
-                <NavLink
-                  to="/admin/users"
-                  className={({ isActive }) => (isActive ? 'sidebar-link active' : 'sidebar-link')}
-                  title={collapsed ? 'User Administration' : undefined}
-                  onClick={onNavigate}
-                >
-                  <span className="sidebar-link-icon" aria-hidden="true">{'\u{1F465}'}</span>
-                  <span className="nav-label">User Administration</span>
-                </NavLink>
-                <NavLink
-                  to="/admin/audit"
-                  className={({ isActive }) => (isActive ? 'sidebar-link active' : 'sidebar-link')}
-                  title={collapsed ? 'Audit Log' : undefined}
-                  onClick={onNavigate}
-                >
-                  <span className="sidebar-link-icon" aria-hidden="true">{'\u{1F4DC}'}</span>
-                  <span className="nav-label">Audit Log</span>
-                </NavLink>
-              </>
-            ) : null}
-            <NavLink
-              to="/admin/reports"
-              className={({ isActive }) => (isActive ? 'sidebar-link active' : 'sidebar-link')}
-              title={collapsed ? 'Report Queue' : undefined}
-              onClick={onNavigate}
-            >
-              <span className="sidebar-link-icon" aria-hidden="true">{'\u2691'}</span>
-              <span className="nav-label">Report Queue</span>
-            </NavLink>
-          </>
-        ) : null}
       </nav>
 
       <div className="sidebar-footer">

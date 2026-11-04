@@ -1,6 +1,6 @@
 # StudyLink Mobile
 
-The mobile contribution is an Expo React Native application that uses the shared StudyLink API and can run as a native app or in a browser. It is isolated under `apps/mobile/` from the Vite web application.
+The mobile contribution is an Expo React Native application that uses the shared StudyLink API. It is a separate native Android/iOS client, not just the Vite website, and can also run in a browser.
 
 ## Setup
 
@@ -12,7 +12,9 @@ copy .env.example .env
 npm run dev:mobile
 ```
 
-The app defaults to the live StudyLink API at `https://studylink-kappa.vercel.app`. For local development, set `EXPO_PUBLIC_API_URL` to the API origin (for a physical device, use the computer's LAN IP instead of `localhost`). Do not put database credentials, `AUTH_SECRET`, or user passwords in this file. To run in a browser from the workspace root, use `npm run dev:mobile:web`.
+The app intentionally has no default API host. Configure `EXPO_PUBLIC_API_URL` to the healthy StudyLink API origin before running or building it; verify that `<API origin>/api/health` returns `{"status":"ok","database":"connected"}`. For a physical device, use an HTTPS deployment or the development computer's LAN IP instead of `localhost`. Do not put database credentials, `AUTH_SECRET`, or user passwords in this file. To run in a browser from the workspace root, use `npm run dev:mobile:web`.
+
+The EAS `preview` profile in `eas.json` is configured for internal distribution and the `production` profile for store distribution. Creating an installable Android package still requires associating this app with an Expo project, setting the API URL in the build environment, and running an authenticated EAS build. No signed APK is currently published. The browser-based PWA is a separate install option and does not create an APK.
 
 ## Implemented mobile flow
 
@@ -25,7 +27,7 @@ The app defaults to the live StudyLink API at `https://studylink-kappa.vercel.ap
 - session listing, details, agenda/preparation/attendance metadata, RSVP/cancellation, and creation;
 - academic browsing from schools to programs to courses and course resources;
 - resource search, detail metadata, external opening, and library saving;
-- profile editing and saved-resource listing;
+- profile editing, preferences, data export, account deletion, and saved-resource listing;
 - loading, empty, retry, network, and API error states;
 - pull-to-refresh on list/dashboard screens.
 

@@ -1,22 +1,26 @@
 import { useEffect, useMemo, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import { apiFetch, openResourceUrl } from '../lib/apiClient';
-import { buildCourseContent, buildStudyLinkAiResponse } from '../lib/studylinkContent';
+import { buildCourseContent, buildStudyLinkAiResponse, getCourseTopicLesson } from '../lib/studylinkContent';
 import { addNotification } from '../lib/notifications';
 import PageHeader from '../components/PageHeader';
 
 const hubTabs = [
   { key: 'overview', label: 'Overview' },
-  { key: 'notes', label: 'Notes' },
-  { key: 'pdfs', label: 'PDFs' },
-  { key: 'podcasts', label: 'Podcasts' },
-  { key: 'videos', label: 'Videos' },
-  { key: 'quizzes', label: 'MCQs' },
-  { key: 'papers', label: 'Past papers' },
+  { key: 'content', label: 'Course content' },
   { key: 'groups', label: 'Study groups' },
   { key: 'sessions', label: 'Live sessions' },
   { key: 'students', label: 'Students enrolled' },
   { key: 'ask', label: 'Ask StudyLink AI' },
+];
+
+const materialTabs = [
+  { key: 'notes', label: 'Notes' },
+  { key: 'pdfs', label: 'PDFs and guides' },
+  { key: 'podcasts', label: 'Podcasts' },
+  { key: 'videos', label: 'Videos' },
+  { key: 'quizzes', label: 'MCQs' },
+  { key: 'papers', label: 'Past papers' },
 ];
 
 function CourseDetail() {
@@ -28,12 +32,20 @@ function CourseDetail() {
   const [submittedQuestion, setSubmittedQuestion] = useState(question);
   const [enrollmentError, setEnrollmentError] = useState('');
   const [enrollmentSaving, setEnrollmentSaving] = useState(false);
+  const [selectedLearningResource, setSelectedLearningResource] = useState<any | null>(null);
+  const [selectedLearningTopic, setSelectedLearningTopic] = useState<string | null>(null);
+  const activeHubTab = materialTabs.some((tab) => tab.key === selectedTab) ? 'content' : selectedTab;
+  const courseQuery = course
+    ? `courseCode=${encodeURIComponent(course.code)}&courseName=${encodeURIComponent(course.title)}`
+    : '';
 
   useEffect(() => {
     const hash = window.location.hash.replace('#', '');
-    if (hash && hubTabs.some((tab) => tab.key === hash)) {
-      setSelectedTab(hash);
+    if (hash && (hubTabs.some((tab) => tab.key === hash) || materialTabs.some((tab) => tab.key === hash))) {
+      setSelectedTab(hash === 'content' ? 'notes' : hash);
     }
+    setSelectedLearningResource(null);
+    setSelectedLearningTopic(null);
   }, [id]);
 
   useEffect(() => {
@@ -133,89 +145,26 @@ function CourseDetail() {
     }
   };
 
-  const renderResourceGrid = (items: any[], buttonLabel: string) => (
+  const renderResourceGrid = (items: any[]) => (
     <div className="detail-card-grid">
       {items.map((item) => {
-        const itemUrl = item.url || item.fallbackUrl;
-        const externalUrl = item.url;
-        const isDataUrl = typeof item.url === 'string' && item.url.startsWith('data:');
-        const isFallbackDataUrl = typeof item.fallbackUrl === 'string' && item.fallbackUrl.startsWith('data:');
-
         return (
           <article key={item.id} className="detail-summary-card">
             <strong>{item.title}</strong>
             <p>{item.description}</p>
             <span>{item.audience}</span>
+            {item.isStarterMaterial ? <span className="course-resource-origin">StudyLink-generated study aid · verify with course materials</span> : null}
             <div className="detail-summary-actions" style={{ marginTop: '0.75rem' }}>
-              {itemUrl ? (
-                <button type="button" onClick={() => openResource(itemUrl)} className="button button-secondary button-sm">
-                  {buttonLabel}
-                </button>
-              ) : null}
-              {item.fallbackUrl && externalUrl ? (
-                <a
-                  href={externalUrl}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="button button-tertiary button-sm"
-                >
-                  Open external
-                </a>
-              ) : null}
-              {isDataUrl ? (
-                <button
-                  type="button"
-                  className="button button-primary button-sm"
-                  onClick={async () => {
-                    try {
-                      const [, meta, body] = item.url.match(/^data:([^;]+);base64,(.*)$/) || [];
-                      const ext = meta && meta.includes('html') ? 'html' : (meta && meta.split('/')[1]) || 'bin';
-                      const filename = `${item.id || 'resource'}.${ext}`;
-                      const resp = await apiFetch('/api/uploads', { method: 'POST', body: JSON.stringify({ filename, data: body }) });
-                      if (resp.ok) {
-                        const data = await resp.json();
-                        await openResourceUrl(data.url);
-                        addNotification({ id: `download-${Date.now()}`, title: 'Saved', message: 'Resource saved and opened.', createdAt: new Date().toISOString() });
-                      } else {
-                        addNotification({ id: `download-fail-${Date.now()}`, title: 'Save failed', message: 'Could not save resource.', createdAt: new Date().toISOString() });
-                      }
-                    } catch (err) {
-                      // eslint-disable-next-line no-console
-                      console.error(err);
-                      addNotification({ id: `download-ex-${Date.now()}`, title: 'Error', message: 'Failed to save resource.', createdAt: new Date().toISOString() });
-                    }
-                  }}
-                >
-                  Download
-                </button>
-              ) : null}
-              {isFallbackDataUrl ? (
-                <button
-                  type="button"
-                  className="button button-primary button-sm"
-                  onClick={async () => {
-                    try {
-                      const [, meta, body] = item.fallbackUrl.match(/^data:([^;]+);base64,(.*)$/) || [];
-                      const ext = meta && meta.includes('html') ? 'html' : (meta && meta.split('/')[1]) || 'bin';
-                      const filename = `${item.id || 'resource'}.${ext}`;
-                      const resp = await apiFetch('/api/uploads', { method: 'POST', body: JSON.stringify({ filename, data: body }) });
-                      if (resp.ok) {
-                        const data = await resp.json();
-                        await openResourceUrl(data.url);
-                        addNotification({ id: `download-${Date.now()}`, title: 'Saved', message: 'Resource saved and opened.', createdAt: new Date().toISOString() });
-                      } else {
-                        addNotification({ id: `download-fail-${Date.now()}`, title: 'Save failed', message: 'Could not save resource.', createdAt: new Date().toISOString() });
-                      }
-                    } catch (err) {
-                      // eslint-disable-next-line no-console
-                      console.error(err);
-                      addNotification({ id: `download-ex-${Date.now()}`, title: 'Error', message: 'Failed to save resource.', createdAt: new Date().toISOString() });
-                    }
-                  }}
-                >
-                  Download in-app
-                </button>
-              ) : null}
+              <button
+                type="button"
+                onClick={() => {
+                  setSelectedLearningResource(item);
+                  setSelectedLearningTopic(null);
+                }}
+                className="button button-secondary button-sm"
+              >
+                Open course outline
+              </button>
             </div>
           </article>
         );
@@ -246,6 +195,95 @@ function CourseDetail() {
   const renderTabContent = () => {
     if (!course) {
       return <p>Course data is unavailable.</p>;
+    }
+
+    if (selectedLearningResource) {
+      const lesson = selectedLearningTopic
+        ? getCourseTopicLesson(course.code, selectedLearningTopic)
+        : null;
+      return (
+        <section className="course-learning-path" aria-label="Course learning path">
+          <div className="course-learning-path-header">
+            <div>
+              <p className="workspace-eyebrow">{course.code} · Course outline</p>
+              <h2>{selectedLearningResource.title}</h2>
+              <p>Start with the course outline. Select a topic to study its course-specific learning content before opening any external resources.</p>
+            </div>
+            <button type="button" className="button button-secondary button-sm" onClick={() => {
+              setSelectedLearningResource(null);
+              setSelectedLearningTopic(null);
+            }}>
+              Back to materials
+            </button>
+          </div>
+
+          <div className="course-learning-path-grid">
+            <nav className="course-outline-panel" aria-label={`${course.code} course outline`}>
+              <h3>Course outline</h3>
+              <ol>
+                {course.topics.map((topic: string, index: number) => (
+                  <li key={topic}>
+                    <button
+                      type="button"
+                      aria-current={selectedLearningTopic === topic ? 'step' : undefined}
+                      className={selectedLearningTopic === topic ? 'course-outline-topic is-active' : 'course-outline-topic'}
+                      onClick={() => setSelectedLearningTopic(topic)}
+                    >
+                      <span>{String(index + 1).padStart(2, '0')}</span>
+                      {topic}
+                    </button>
+                  </li>
+                ))}
+              </ol>
+            </nav>
+
+            <div className="course-lesson-panel">
+              {!selectedLearningTopic ? (
+                <div className="course-lesson-placeholder">
+                  <h3>Choose a topic from the outline</h3>
+                  <p>This resource supports <strong>{selectedLearningResource.title}</strong>. The topic lessons are organized around this course’s listed outcomes and topics.</p>
+                  <h4>Course learning outcomes</h4>
+                  <ul>{course.objectives.map((objective: string) => <li key={objective}>{objective}</li>)}</ul>
+                </div>
+              ) : lesson ? (
+                <>
+                  <p className="workspace-eyebrow">{course.code} · Topic lesson</p>
+                  <h3>{selectedLearningTopic}</h3>
+                  <p>{lesson.summary}</p>
+                  <h4>Key ideas</h4>
+                  <ul>{lesson.keyIdeas.map((idea) => <li key={idea}>{idea}</li>)}</ul>
+                  <div className="course-lesson-practice">
+                    <h4>Apply what you learned</h4>
+                    <p>{lesson.practice}</p>
+                  </div>
+                  <h4>Check your understanding</h4>
+                  <ul>{lesson.selfCheck.map((question) => <li key={question}>{question}</li>)}</ul>
+                  <p className="course-lesson-caveat">
+                    StudyLink learning support, not an official syllabus or substitute for assigned course materials.
+                    Check definitions, examples, and assessment expectations with your lecturer’s approved sources.
+                  </p>
+                  {selectedLearningResource.url && !selectedLearningResource.url.startsWith('data:') ? (
+                    <a
+                      className="button button-primary button-sm"
+                      href={selectedLearningResource.url}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                    >
+                      Continue to external resources
+                    </a>
+                  ) : null}
+                </>
+              ) : (
+                <div className="course-lesson-placeholder">
+                  <h3>{selectedLearningTopic}</h3>
+                  <p>Use your lecturer’s outline and approved readings to study this topic. Check the course description and objectives, then record the key definitions, an example, and a question for your instructor.</p>
+                  <p className="course-lesson-caveat">This course does not yet have a reviewed in-app lesson for this topic.</p>
+                </div>
+              )}
+            </div>
+          </div>
+        </section>
+      );
     }
 
     switch (selectedTab) {
@@ -281,7 +319,7 @@ function CourseDetail() {
               <h3>Course notes</h3>
               <span className="panel-pill">{resourcesByType.notes.length}</span>
             </div>
-            {items.length ? renderResourceGrid(items, 'Open note') : renderEmptyCategory('Notes')}
+            {items.length ? renderResourceGrid(items) : renderEmptyCategory('Notes')}
           </div>
         );
       }
@@ -293,7 +331,7 @@ function CourseDetail() {
               <h3>PDFs and guides</h3>
               <span className="panel-pill">{resourcesByType.pdfs.length}</span>
             </div>
-            {items.length ? renderResourceGrid(items, 'Open PDF') : renderEmptyCategory('PDFs')}
+            {items.length ? renderResourceGrid(items) : renderEmptyCategory('PDFs')}
           </div>
         );
       }
@@ -305,7 +343,7 @@ function CourseDetail() {
               <h3>Learning podcasts</h3>
               <span className="panel-pill">{resourcesByType.podcasts.length}</span>
             </div>
-            {items.length ? renderResourceGrid(items, 'Open podcast guide') : renderEmptyCategory('Podcasts')}
+            {items.length ? renderResourceGrid(items) : renderEmptyCategory('Podcasts')}
           </div>
         );
       }
@@ -317,7 +355,7 @@ function CourseDetail() {
               <h3>Video companions</h3>
               <span className="panel-pill">{resourcesByType.videos.length}</span>
             </div>
-            {items.length ? renderResourceGrid(items, 'Open video guide') : renderEmptyCategory('Videos')}
+            {items.length ? renderResourceGrid(items) : renderEmptyCategory('Videos')}
           </div>
         );
       }
@@ -329,7 +367,7 @@ function CourseDetail() {
               <h3>MCQs and quiz drills</h3>
               <span className="panel-pill">{resourcesByType.quizzes.length}</span>
             </div>
-            {items.length ? renderResourceGrid(items, 'Open MCQ drill') : renderEmptyCategory('MCQs')}
+            {items.length ? renderResourceGrid(items) : renderEmptyCategory('MCQs')}
           </div>
         );
       }
@@ -341,16 +379,25 @@ function CourseDetail() {
               <h3>Past papers</h3>
               <span className="panel-pill">{resourcesByType.papers.length}</span>
             </div>
-            {items.length ? renderResourceGrid(items, 'Open paper') : renderEmptyCategory('Past papers')}
+            {items.length ? renderResourceGrid(items) : renderEmptyCategory('Past papers')}
           </div>
         );
       }
       case 'groups':
         return (
           <div className="detail-panel">
-            <h3>Study groups</h3>
+            <div className="section-header">
+              <div>
+                <h3>Study groups</h3>
+                <p>Find or create a study group connected to {course.code}.</p>
+              </div>
+              <div className="detail-action-row">
+                <Link to={`/groups?${courseQuery}`} className="button button-secondary button-sm">Find a group</Link>
+                <Link to={`/groups/new?${courseQuery}`} className="button button-primary button-sm">Create a group</Link>
+              </div>
+            </div>
             {course.groups.length === 0 ? (
-              <p>Use the course resources first, then create or join a study group to discuss difficult topics together.</p>
+              <p>No study groups are linked to this course yet. Create one to start learning with classmates.</p>
             ) : (
               <div className="detail-card-grid">
                 {course.groups.map((group: any) => (
@@ -367,9 +414,18 @@ function CourseDetail() {
       case 'sessions':
         return (
           <div className="detail-panel">
-            <h3>Live sessions</h3>
+            <div className="section-header">
+              <div>
+                <h3>Live sessions</h3>
+                <p>Browse, join, or schedule a session for a {course.code} study group.</p>
+              </div>
+              <div className="detail-action-row">
+                <Link to={`/sessions?${courseQuery}`} className="button button-secondary button-sm">Browse sessions</Link>
+                <Link to={`/sessions?${courseQuery}&create=1`} className="button button-primary button-sm">Create a session</Link>
+              </div>
+            </div>
             {course.sessions.length === 0 ? (
-              <p>No live sessions are scheduled yet. Use StudyLink AI and the course resources while your study group plans the next review.</p>
+              <p>No live sessions are scheduled for this course yet. Create a course study group first, then schedule its first session.</p>
             ) : (
               <div className="detail-card-grid">
                 {course.sessions.map((session: any) => (
@@ -452,8 +508,12 @@ function CourseDetail() {
                 <article key={resource.id} className="detail-summary-card">
                   <strong>{resource.title}</strong>
                   <p>{resource.description}</p>
-                  <button type="button" className="button button-secondary button-sm" onClick={() => openResource(resource.url)}>
-                    Open resource
+                  <button type="button" className="button button-secondary button-sm" onClick={() => {
+                    setSelectedLearningResource(resource);
+                    setSelectedLearningTopic(null);
+                    setSelectedTab('notes');
+                  }}>
+                    Start with course outline
                   </button>
                 </article>
               ))}
@@ -519,19 +579,46 @@ function CourseDetail() {
           )}
         />
 
+        {course.hasStarterMaterials ? (
+          <aside className="course-starter-material-notice" role="note">
+            <strong>StudyLink starter materials</strong>
+            <p>
+              Topic pathways and in-app guides are generated study aids, not official lecture notes, answers, or past papers.
+              External links may open search results rather than vetted course resources. Check all materials against your
+              lecturer’s syllabus and approved course uploads.
+            </p>
+          </aside>
+        ) : null}
+
         <div className="hub-tab-bar">
           {hubTabs.map((tab) => (
             <button
               key={tab.key}
               type="button"
-              className={`hub-tab-button ${selectedTab === tab.key ? 'hub-tab-active' : ''}`}
-              onClick={() => setSelectedTab(tab.key)}
+              aria-pressed={activeHubTab === tab.key}
+              className={`hub-tab-button ${activeHubTab === tab.key ? 'hub-tab-active' : ''}`}
+              onClick={() => setSelectedTab(tab.key === 'content' ? 'notes' : tab.key)}
             >
               {tab.label}
             </button>
           ))}
         </div>
-        <div className="hub-section hub-section-course-layout" style={{ gap: '1.5rem' }}>
+        {activeHubTab === 'content' ? (
+          <nav className="course-material-tabs" aria-label="Course material types">
+            {materialTabs.map((tab) => (
+              <button
+                key={tab.key}
+                type="button"
+                aria-pressed={selectedTab === tab.key}
+                className={`course-material-tab${selectedTab === tab.key ? ' is-active' : ''}`}
+                onClick={() => setSelectedTab(tab.key)}
+              >
+                {tab.label}
+              </button>
+            ))}
+          </nav>
+        ) : null}
+        <div className={`hub-section ${activeHubTab === 'overview' || activeHubTab === 'content' ? 'hub-section-course-layout' : ''}`} style={{ gap: '1.5rem' }}>
           <div>
             <div className="course-resource-toolbar">
               <label className="mini-label" htmlFor="course-resource-audience" style={{ marginRight: '0.5rem' }}>Audience:</label>
@@ -548,7 +635,7 @@ function CourseDetail() {
             {renderTabContent()}
           </div>
 
-          <aside className="detail-panel" style={{ alignSelf: 'start' }}>
+          {activeHubTab === 'overview' || activeHubTab === 'content' ? <aside className="detail-panel" style={{ alignSelf: 'start' }}>
             <div className="section-header">
               <h3>StudyLink AI — Quick research</h3>
               <button
@@ -582,10 +669,13 @@ function CourseDetail() {
                       </div>
                       <p style={{ marginTop: '0.35rem' }}>{resource.description}</p>
                       <div className="detail-summary-actions" style={{ marginTop: '0.5rem' }}>
-                        <button type="button" className="button button-secondary button-sm" onClick={() => openResource(resource.url)}>{isExternal ? 'Open external' : 'Open'}</button>
-                        {resource.fallbackUrl ? (
-                          <button type="button" className="button button-tertiary button-sm" onClick={() => openResource(resource.fallbackUrl)}>Open in-app</button>
-                        ) : null}
+                        <button type="button" className="button button-secondary button-sm" onClick={() => {
+                          setSelectedLearningResource(resource);
+                          setSelectedLearningTopic(null);
+                          setSelectedTab('notes');
+                        }}>
+                          {isExternal ? 'Study topics first' : 'Open course outline'}
+                        </button>
                       </div>
                     </article>
                   );
@@ -602,7 +692,11 @@ function CourseDetail() {
                         <strong style={{ fontSize: '0.95rem' }}>{r.label}</strong>
                         <p style={{ marginTop: '0.35rem' }}>{r.source} · {r.type}</p>
                         <div className="detail-summary-actions" style={{ marginTop: '0.5rem' }}>
-                          <button type="button" className="button button-secondary button-sm" onClick={() => openResource(r.url)}>Open</button>
+                          <button type="button" className="button button-secondary button-sm" onClick={() => {
+                            setSelectedLearningResource({ title: r.label, url: r.url });
+                            setSelectedLearningTopic(null);
+                            setSelectedTab('notes');
+                          }}>Study topics first</button>
                           <button
                             type="button"
                             className="button button-primary button-sm"
@@ -679,7 +773,7 @@ function CourseDetail() {
                 </ul>
               </div>
             ) : null}
-          </aside>
+          </aside> : null}
         </div>
       </div>
     </section>
