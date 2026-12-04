@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
+import { Link } from 'react-router-dom';
 import { apiFetch } from '../lib/apiClient';
 import { Card } from '../components/Card';
 import PageHeader from '../components/PageHeader';
@@ -126,6 +127,11 @@ function DiscoverClassmates() {
                   <span>{student.email}</span>
                   <strong>{student.sharedCourses.length} shared courses</strong>
                 </div>
+                {student.sharedCourses.length > 0 ? (
+                  <Link to={`/messages/direct/${student.id}`} className="button button-secondary">
+                    Message classmate
+                  </Link>
+                ) : null}
               </Card>
             ))}
           </div>

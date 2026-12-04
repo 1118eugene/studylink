@@ -5,6 +5,29 @@ import { buildMergedCourses, saveSupplementalEnrollmentCode } from '../lib/study
 import { useToast } from '../context/ToastContext';
 import WorkspaceToday from '../components/WorkspaceToday';
 
+const FALLBACK_COURSE_IMAGE = 'https://images.unsplash.com/photo-1522202176988-66273c2fd55f?auto=format&fit=crop&w=900&q=80';
+
+function CourseThumbnail({ imageUrl }: { imageUrl?: string | null }) {
+  const [failed, setFailed] = useState(false);
+  const validImageUrl = imageUrl?.trim() && /^https?:\/\/\S+$/i.test(imageUrl.trim()) ? imageUrl.trim() : '';
+  const source = failed || !validImageUrl ? FALLBACK_COURSE_IMAGE : validImageUrl;
+
+  useEffect(() => setFailed(false), [imageUrl]);
+
+  return (
+    <div className="blackboard-course-thumbnail">
+      <img
+        src={source}
+        alt=""
+        loading="lazy"
+        onError={() => {
+          if (source !== FALLBACK_COURSE_IMAGE) setFailed(true);
+        }}
+      />
+    </div>
+  );
+}
+
 function Courses() {
   const notify = useToast();
   const [courses, setCourses] = useState<any[]>([]);
@@ -144,13 +167,16 @@ function Courses() {
           <div className={`blackboard-course-list${courseView === 'grid' ? ' is-grid' : ''}`}>
             {filteredCourses.map((course, index) => (
               <article key={`${course.code}-${course.id}`} className="blackboard-course-card" data-course-accent={index % 4}>
-                <div className="blackboard-course-copy">
-                  <p className="blackboard-course-id">ID: {course.code}</p>
-                  <h2><Link to={`/courses/${course.id}`}>{course.code}</Link></h2>
-                  <p className="blackboard-course-title">{course.title}</p>
-                  <p className="blackboard-course-meta">
-                    {[course.school, course.program, course.level].filter(Boolean).join(' · ') || 'StudyLink course'}
-                  </p>
+                <div className="blackboard-course-main">
+                  <CourseThumbnail imageUrl={course.image} />
+                  <div className="blackboard-course-copy">
+                    <p className="blackboard-course-id">ID: {course.code}</p>
+                    <h2><Link to={`/courses/${course.id}`}>{course.code}</Link></h2>
+                    <p className="blackboard-course-title">{course.title}</p>
+                    <p className="blackboard-course-meta">
+                      {[course.school, course.program, course.level].filter(Boolean).join(' · ') || 'StudyLink course'}
+                    </p>
+                  </div>
                 </div>
                 <div className="blackboard-course-actions">
                   <Link to={`/courses/${course.id}`} className="blackboard-course-open">Open course</Link>

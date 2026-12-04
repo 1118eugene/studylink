@@ -1,8 +1,12 @@
-import { View } from 'react-native';
+import { ActivityIndicator, View } from 'react-native';
 import { Card } from './Card';
+import { useMobileTheme } from '../theme';
 
 export function LoadingState() {
-  return <View accessibilityLabel="Loading content"><Card.Skeleton lines={2} /><Card.Skeleton lines={3} /></View>;
+  const { sizes } = useMobileTheme();
+  return <View accessibilityLabel="Loading content" accessibilityRole="progressbar" style={{ minHeight: sizes.touchTarget, justifyContent: 'center', alignItems: 'flex-start' }}>
+    <ActivityIndicator size="small" />
+  </View>;
 }
 
 export function EmptyState({ message }: { message: string }) {

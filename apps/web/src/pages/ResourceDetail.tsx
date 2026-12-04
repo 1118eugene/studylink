@@ -110,9 +110,15 @@ function ResourceDetail() {
 
     if (resource.isApiResource) {
       try {
-        await apiFetch(`/api/resources/${encodeURIComponent(resource.id)}/enroll`, { method: 'POST' });
-      } catch {
-        // ignore access tracking failures
+        const response = await apiFetch(`/api/resources/${encodeURIComponent(resource.id)}/view`, { method: 'POST' });
+        if (!response.ok) {
+          const payload = await response.json();
+          throw new Error(payload.message || 'The material open could not be recorded.');
+        }
+      } catch (trackingError) {
+        setAccessError(trackingError instanceof Error
+          ? `Material activity could not be saved: ${trackingError.message}`
+          : 'Material activity could not be saved. Please try again.');
       }
     }
 

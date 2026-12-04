@@ -24,6 +24,8 @@ interface Session {
   attendanceRules?: string[];
   enrolledCount?: number;
   isEnrolled?: boolean;
+  myRsvp?: 'attending' | 'maybe' | 'not_attending' | null;
+  canRsvp?: boolean;
 }
 
 function Sessions() {
@@ -90,7 +92,12 @@ function Sessions() {
     : groups;
   const upcomingSessions = courseSessions.filter((session) => !isPastSession(session));
   const pastSessions = courseSessions.filter(isPastSession);
-  const mySessions = courseSessions.filter((session) => session.isEnrolled || enrolledSessionIds.includes(session.id));
+  const mySessions = courseSessions.filter((session) => (
+    session.isEnrolled
+    || enrolledSessionIds.includes(session.id)
+    || session.myRsvp === 'attending'
+    || session.myRsvp === 'maybe'
+  ));
   const visibleSessions = selectedSessionView === 'my-schedule'
     ? mySessions
     : selectedSessionView === 'past'
@@ -223,6 +230,22 @@ function Sessions() {
       alert(error instanceof Error ? error.message : 'Failed to enroll. Please try again.');
     } finally {
       setEnrollingSessionIds((current) => current.filter((sessionId) => sessionId !== id));
+    }
+  };
+
+  const handleRsvp = async (id: number, status: 'attending' | 'maybe' | 'not_attending') => {
+    try {
+      const response = await apiFetch(`/api/sessions/${id}/rsvp`, {
+        method: 'PUT',
+        body: JSON.stringify({ status }),
+      });
+      const data = await response.json();
+      if (!response.ok) throw new Error(data?.message || 'Unable to save your RSVP.');
+      setSessions((current) => current.map((session) => (
+        session.id === id ? { ...session, myRsvp: data.rsvp.status } : session
+      )));
+    } catch (error) {
+      window.alert(error instanceof Error ? error.message : 'Unable to save your RSVP.');
     }
   };
 
@@ -397,6 +420,24 @@ function Sessions() {
                 </div>
 
                 <div className="session-actions session-actions-column">
+                  {session.canRsvp ? (
+                    <label className="session-rsvp-control">
+                      <span>My RSVP</span>
+                      <select
+                        aria-label={`RSVP to ${session.title}`}
+                        value={session.myRsvp || ''}
+                        onChange={(event) => {
+                          const status = event.target.value as 'attending' | 'maybe' | 'not_attending';
+                          if (status) void handleRsvp(session.id, status);
+                        }}
+                      >
+                        <option value="">Choose response</option>
+                        <option value="attending">Attending</option>
+                        <option value="maybe">Maybe</option>
+                        <option value="not_attending">Can't attend</option>
+                      </select>
+                    </label>
+                  ) : null}
                   <button
                     className="button button-primary"
                     type="button"

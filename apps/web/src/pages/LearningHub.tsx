@@ -478,7 +478,7 @@ function LearningHub() {
               <option value="mcq">MCQ set</option>
               <option value="past paper">Past paper</option>
             </select>
-            <label htmlFor="learning-resource-url">Resource URL</label>
+            <label htmlFor="learning-resource-url">HTTPS resource URL</label>
             <input
               id="learning-resource-url"
               type="url"

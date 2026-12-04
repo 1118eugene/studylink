@@ -5,6 +5,7 @@ import ReportContent from '../components/ReportContent';
 import { Card } from '../components/Card';
 import { apiFetch } from '../lib/apiClient';
 import { addNotification } from '../lib/notifications';
+import { getStoredUser } from '../lib/session';
 
 function GroupDetail() {
   const { id } = useParams();
@@ -38,7 +39,10 @@ function GroupDetail() {
     setJoiningGroup(true);
 
     try {
-      const response = await apiFetch(`/api/groups/${targetGroup.id}/enroll`, { method: 'POST' });
+      const response = await apiFetch(`/api/groups/${targetGroup.id}/enroll`, {
+        method: 'POST',
+        body: JSON.stringify({ acceptedRequirements: true }),
+      });
       const data = await response.json();
       if (!response.ok) {
         const message = response.status === 403
@@ -124,6 +128,8 @@ function GroupDetail() {
   }
 
   const contactLink = group.whatsappLink || (group.communicationChannel?.toLowerCase().includes('whatsapp') ? group.communicationChannel : undefined);
+  const isOwner = Number(group.ownerUserId) === Number(getStoredUser()?.id);
+  const canChat = Boolean(group.isMember || isOwner);
 
   return (
     <section className="workspace-page">
@@ -142,14 +148,18 @@ function GroupDetail() {
             </div>
 
             <div className="detail-action-row">
-              <button
-              className="button button-primary"
-              type="button"
-              disabled={joiningGroup || joinedGroup}
-              onClick={handleJoin}
-            >
-              {joinedGroup ? 'Joined' : joiningGroup ? 'Joining…' : group.joinRequirements?.length > 0 ? 'Review requirements' : 'Join this group'}
-            </button>
+              {!canChat ? (
+                <button
+                  className="button button-primary"
+                  type="button"
+                  disabled={joiningGroup || joinedGroup}
+                  onClick={handleJoin}
+                >
+                  {joinedGroup ? 'Joined' : joiningGroup ? 'Joining…' : group.joinRequirements?.length > 0 ? 'Review requirements' : 'Join this group'}
+                </button>
+              ) : null}
+              {canChat ? <Link to={`/groups/${group.id}/chat`} className="button button-primary">Open group chat</Link> : null}
+              {isOwner ? <Link to="/group-admin" className="button button-secondary">Group admin dashboard</Link> : null}
               {contactLink ? (
                 <a href={contactLink} target="_blank" rel="noreferrer" className="button button-secondary">
                   Open WhatsApp chat

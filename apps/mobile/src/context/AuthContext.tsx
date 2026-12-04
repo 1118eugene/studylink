@@ -7,8 +7,9 @@ type AuthContextValue = {
   user: User | null;
   loading: boolean;
   authMessage: string;
-  signIn: (email: string, password: string) => Promise<void>;
-  signUp: (fullName: string, email: string, password: string, university: string, program: string) => Promise<void>;
+  signIn: (email: string, password: string, portal: 'student' | 'admin') => Promise<void>;
+  signUp: (fullName: string, email: string, password: string, university: string, program: string, privacyAccepted: boolean) => Promise<void>;
+  signInWithGoogle: (credential: string, portal: 'student' | 'admin', profile?: { university: string; program: string; privacyAccepted: boolean }) => Promise<void>;
   signOut: () => Promise<void>;
 };
 
@@ -39,6 +40,14 @@ export function AuthProvider({ children }: PropsWithChildren) {
         try {
           const result = await api.me();
           if (active) {
+            if ((auth.portal === 'admin' && result.user.role !== 'admin')
+                || (auth.portal === 'student' && result.user.role === 'admin')) {
+              await clearAuth();
+              setApiToken('');
+              setUser(null);
+              setAuthMessage('This sign-in session is not valid for the selected portal. Please sign in again.');
+              return;
+            }
             setUser(result.user);
             setAuthMessage('');
           }
@@ -48,7 +57,15 @@ export function AuthProvider({ children }: PropsWithChildren) {
             return;
           }
 
-          setUser(auth.user);
+          if ((auth.portal === 'admin' && auth.user.role !== 'admin')
+              || (auth.portal === 'student' && auth.user.role === 'admin')) {
+            await clearAuth();
+            setApiToken('');
+            setUser(null);
+            setAuthMessage('This saved session is not valid for the selected portal. Please sign in again.');
+          } else {
+            setUser(auth.user);
+          }
         }
       } catch {
         if (active) {
@@ -68,16 +85,35 @@ export function AuthProvider({ children }: PropsWithChildren) {
     user,
     loading,
     authMessage,
-    async signIn(email, password) {
+    async signIn(email, password, portal) {
       const result = await api.login(email.trim(), password);
-      await saveAuth(result.token, result.user);
+      if (portal === 'admin' && result.user.role !== 'admin') {
+        throw new Error('This account does not have administrator access. Use the student portal instead.');
+      }
+      if (portal === 'student' && result.user.role === 'admin') {
+        throw new Error('Administrators must sign in through the administrator portal.');
+      }
+      await saveAuth(result.token, result.user, portal);
       setApiToken(result.token);
       setUser(result.user);
       setAuthMessage('');
     },
-    async signUp(fullName, email, password, university, program) {
-      const result = await api.signup(fullName.trim(), email.trim(), password, university.trim(), program.trim());
-      await saveAuth(result.token, result.user);
+    async signUp(fullName, email, password, university, program, privacyAccepted) {
+      const result = await api.signup(fullName.trim(), email.trim(), password, university.trim(), program.trim(), privacyAccepted);
+      await saveAuth(result.token, result.user, 'student');
+      setApiToken(result.token);
+      setUser(result.user);
+      setAuthMessage('');
+    },
+    async signInWithGoogle(credential, portal, profile) {
+      const result = await api.googleAuth(credential, portal, profile);
+      if ((portal === 'admin' && result.user.role !== 'admin')
+          || (portal === 'student' && result.user.role === 'admin')) {
+        throw new Error(portal === 'admin'
+          ? 'This account does not have administrator access.'
+          : 'Administrators must sign in through the administrator portal.');
+      }
+      await saveAuth(result.token, result.user, portal);
       setApiToken(result.token);
       setUser(result.user);
       setAuthMessage('');

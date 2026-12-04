@@ -2,6 +2,7 @@ import { useState, type ChangeEvent, type FormEvent } from 'react';
 import { useNavigate, Link } from 'react-router-dom';
 import { apiFetch } from '../lib/apiClient';
 import { setStoredAuth } from '../lib/session';
+import GoogleSignInButton from '../components/GoogleSignInButton';
 
 type SignUpProps = {
   onAuthSuccess: () => void;
@@ -20,6 +21,7 @@ function SignUp({ onAuthSuccess }: SignUpProps) {
   const [error, setError] = useState('');
   const [invalidFields, setInvalidFields] = useState<{ password?: boolean; confirmPassword?: boolean; email?: boolean }>({});
   const navigate = useNavigate();
+  const googleClientId = import.meta.env.VITE_GOOGLE_CLIENT_ID || '';
   const passwordWeak = formData.password.length > 0
     && (formData.password.length < 12
       || !/[a-z]/.test(formData.password)
@@ -79,6 +81,7 @@ function SignUp({ onAuthSuccess }: SignUpProps) {
           university: formData.university.trim(),
           program: formData.program.trim(),
           password: formData.password,
+          privacyAccepted: formData.privacyAccepted,
         }),
       });
 
@@ -98,6 +101,41 @@ function SignUp({ onAuthSuccess }: SignUpProps) {
       navigate('/dashboard');
     } catch (err) {
       setError('We could not reach StudyLink. Check your connection and try again; your entries are still here.');
+    }
+  };
+
+  const handleGoogleCredential = async (credential: string) => {
+    setError('');
+    if (!formData.privacyAccepted) {
+      setError('Please confirm the privacy notice before creating your account with Google.');
+      return;
+    }
+    if (formData.university.trim().length < 2 || formData.program.trim().length < 2) {
+      setError('Enter your university and programme before continuing with Google.');
+      return;
+    }
+
+    try {
+      const response = await apiFetch('/api/auth/google', {
+        method: 'POST',
+        body: JSON.stringify({
+          credential,
+          university: formData.university.trim(),
+          program: formData.program.trim(),
+          privacyAccepted: formData.privacyAccepted,
+        }),
+      });
+      const data = await response.json();
+      if (!response.ok) {
+        setError(data.message || 'Google sign-up failed. Please try again.');
+        return;
+      }
+
+      setStoredAuth(data.user, data.token);
+      onAuthSuccess();
+      navigate('/dashboard');
+    } catch {
+      setError('We could not reach StudyLink. Check your connection and try again.');
     }
   };
 
@@ -219,6 +257,13 @@ function SignUp({ onAuthSuccess }: SignUpProps) {
 
             <button type="submit" className="button button-primary auth-button">Create account</button>
           </form>
+
+          <div className="auth-divider" aria-hidden="true"><span>or continue with</span></div>
+          <GoogleSignInButton
+            clientId={googleClientId}
+            text="signup_with"
+            onCredential={handleGoogleCredential}
+          />
 
           <p className="auth-footer">
             Already have an account? <Link to="/login" className="auth-link">Sign in</Link>

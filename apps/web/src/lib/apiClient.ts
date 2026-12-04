@@ -39,7 +39,7 @@ async function tryFetch(url: string, init: RequestInit): Promise<Response | null
   }
 }
 
-export const rawApiFetch = async (path: string, options: RequestInit = {}): Promise<Response> => {
+function buildRequestInit(options: RequestInit): RequestInit {
   const headers = new Headers(options.headers || {});
   const hasBody = typeof options.body !== 'undefined' && options.body !== null;
   const isFormData = typeof FormData !== 'undefined' && options.body instanceof FormData;
@@ -63,13 +63,19 @@ export const rawApiFetch = async (path: string, options: RequestInit = {}): Prom
     headers,
   };
 
+  return init;
+}
+
+export const rawApiFetch = async (path: string, options: RequestInit = {}): Promise<Response> => {
+  const init = buildRequestInit(options);
   const primaryUrl = `${API_BASE}${path}`;
   return fetch(primaryUrl, init);
 };
 
 export const apiFetch = async (path: string, options: RequestInit = {}): Promise<Response> => {
+  const init = buildRequestInit(options);
   try {
-    const resp = await rawApiFetch(path, options);
+    const resp = await fetch(`${API_BASE}${path}`, init);
     if (resp.ok) return resp;
 
     if (resp.status === 401) {
@@ -83,13 +89,10 @@ export const apiFetch = async (path: string, options: RequestInit = {}): Promise
       }
     }
 
-    if (resp.status >= 500 || resp.status === 404) {
+    if (resp.status === 404) {
       if (typeof window !== 'undefined' && FALLBACK_BACKEND) {
         const fallbackUrl = `${FALLBACK_BACKEND}${path}`;
-        const fallbackResp = await tryFetch(fallbackUrl, {
-          ...options,
-          headers: new Headers(options.headers || {}),
-        });
+        const fallbackResp = await tryFetch(fallbackUrl, init);
         if (fallbackResp) return fallbackResp;
       }
     }
@@ -98,10 +101,7 @@ export const apiFetch = async (path: string, options: RequestInit = {}): Promise
   } catch (error) {
     if (FALLBACK_BACKEND) {
       const fallbackUrl = `${FALLBACK_BACKEND}${path}`;
-      const fallbackResp = await tryFetch(fallbackUrl, {
-        ...options,
-        headers: new Headers(options.headers || {}),
-      });
+      const fallbackResp = await tryFetch(fallbackUrl, init);
       if (fallbackResp) return fallbackResp;
     }
     throw error;

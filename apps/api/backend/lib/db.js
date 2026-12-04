@@ -140,8 +140,12 @@ const defaultLocalState = {
   contact_messages: [],
   content_reports: [],
   audit_logs: [],
+  learning_activity: [],
   notifications: [],
   ai_interactions: [],
+  student_direct_messages: [],
+  student_messages: [],
+  session_rsvps: [],
 };
 
 function normalizeLocalState(raw) {
@@ -202,8 +206,12 @@ function normalizeLocalState(raw) {
   state.course_enrollments = state.course_enrollments || [];
   state.content_reports = state.content_reports || [];
   state.audit_logs = state.audit_logs || [];
+  state.learning_activity = state.learning_activity || [];
   state.notifications = state.notifications || [];
   state.ai_interactions = state.ai_interactions || [];
+  state.student_direct_messages = state.student_direct_messages || [];
+  state.student_messages = state.student_messages || [];
+  state.session_rsvps = state.session_rsvps || [];
 
   return state;
 }
@@ -435,9 +443,178 @@ async function localQuery(text, params = []) {
     return localRows([{ ok: 1 }]);
   }
 
+  if (sql.includes('from session_rsvps where session_id = $1 and user_id = $2')) {
+    const rsvp = localState.session_rsvps.find(
+      (entry) => Number(entry.session_id) === Number(params[0]) && Number(entry.user_id) === Number(params[1]),
+    );
+    return localRows(rsvp ? [{ status: rsvp.status, updatedAt: rsvp.updated_at }] : []);
+  }
+
+  if (sql.startsWith('insert into session_rsvps')) {
+    const sessionId = Number(params[0]);
+    const userId = Number(params[1]);
+    let rsvp = localState.session_rsvps.find(
+      (entry) => Number(entry.session_id) === sessionId && Number(entry.user_id) === userId,
+    );
+    if (rsvp) {
+      rsvp.status = params[2];
+      rsvp.updated_at = new Date().toISOString();
+    } else {
+      rsvp = {
+        session_id: sessionId,
+        user_id: userId,
+        status: params[2],
+        updated_at: new Date().toISOString(),
+      };
+      localState.session_rsvps.push(rsvp);
+    }
+    saveEnrollments();
+    return localRows([{ status: rsvp.status, updatedAt: rsvp.updated_at }]);
+  }
+
+  if (sql.startsWith('select exists ( select 1 from course_enrollments mine join course_enrollments theirs')) {
+    const mine = localState.course_enrollments
+      .filter((entry) => Number(entry.user_id) === Number(params[0]))
+      .map((entry) => Number(entry.course_id));
+    const theirs = localState.course_enrollments.some(
+      (entry) => Number(entry.user_id) === Number(params[1]) && mine.includes(Number(entry.course_id)),
+    );
+    return localRows([{ allowed: theirs }]);
+  }
+
+  if (sql.includes('from ( select id, sender_user_id, recipient_user_id, body, created_at from student_direct_messages')) {
+    const [firstUserId, secondUserId] = params.map(Number);
+    const messages = localState.student_direct_messages
+      .filter((message) => (
+        (Number(message.sender_user_id) === firstUserId && Number(message.recipient_user_id) === secondUserId)
+        || (Number(message.sender_user_id) === secondUserId && Number(message.recipient_user_id) === firstUserId)
+      ))
+      .sort((left, right) => new Date(left.created_at).getTime() - new Date(right.created_at).getTime())
+      .slice(-100);
+    return localRows(messages.map((message) => ({
+      id: message.id,
+      senderId: message.sender_user_id,
+      recipientId: message.recipient_user_id,
+      body: message.body,
+      createdAt: message.created_at,
+    })));
+  }
+
+  if (sql.includes('from ( select id, group_id, sender_user_id, body, created_at from student_messages')) {
+    const groupId = Number(params[0]);
+    const messages = localState.student_messages
+      .filter((message) => Number(message.group_id) === groupId)
+      .sort((left, right) => new Date(left.created_at).getTime() - new Date(right.created_at).getTime())
+      .slice(-100);
+    return localRows(messages.map((message) => ({
+      id: message.id,
+      groupId: message.group_id,
+      senderId: message.sender_user_id,
+      senderName: findUser(message.sender_user_id)?.full_name || 'StudyLink member',
+      body: message.body,
+      createdAt: message.created_at,
+    })));
+  }
+
+  if (sql.startsWith('insert into student_direct_messages')) {
+    const message = {
+      id: nextId(localState.student_direct_messages),
+      sender_user_id: Number(params[0]),
+      recipient_user_id: Number(params[1]),
+      body: params[2],
+      created_at: new Date().toISOString(),
+    };
+    localState.student_direct_messages.push(message);
+    saveEnrollments();
+    return localRows([{
+      id: message.id,
+      senderId: message.sender_user_id,
+      recipientId: message.recipient_user_id,
+      body: message.body,
+      createdAt: message.created_at,
+    }]);
+  }
+
+  if (sql.startsWith('insert into student_messages')) {
+    const message = {
+      id: nextId(localState.student_messages),
+      group_id: Number(params[0]),
+      sender_user_id: Number(params[1]),
+      body: params[2],
+      created_at: new Date().toISOString(),
+    };
+    localState.student_messages.push(message);
+    saveEnrollments();
+    return localRows([{
+      id: message.id,
+      groupId: message.group_id,
+      senderId: message.sender_user_id,
+      senderName: findUser(message.sender_user_id)?.full_name || 'StudyLink member',
+      body: message.body,
+      createdAt: message.created_at,
+    }]);
+  }
+
+  if (sql.includes('from study_groups g where g.owner_user_id = $1 order by g.name asc')) {
+    const now = Date.now();
+    const weekAgo = now - 7 * 24 * 60 * 60 * 1000;
+    const groups = localState.groups
+      .filter((group) => Number(group.owner_user_id) === Number(params[0]))
+      .sort((left, right) => String(left.name).localeCompare(String(right.name)))
+      .map((group) => {
+        const messages = localState.student_messages.filter((message) => Number(message.group_id) === Number(group.id));
+        const activeMembers = new Set(messages
+          .filter((message) => new Date(message.created_at).getTime() >= weekAgo)
+          .map((message) => Number(message.sender_user_id)));
+        const upcomingSessions = localState.sessions.filter((session) => (
+          Number(session.group_id) === Number(group.id)
+          && new Date(session.starts_at || '').getTime() >= now
+        ));
+        return {
+          id: group.id,
+          name: group.name,
+          courseCode: group.course_code || '',
+          memberCount: (group.enrollments || []).length,
+          messageCount: messages.length,
+          activeMembers: activeMembers.size,
+          upcomingSessions: upcomingSessions.length,
+        };
+      });
+    return localRows(groups);
+  }
+
+  if (sql.startsWith('select id, program_id, semester_id, code, title, description, image_url from courses')) {
+    const courses = localState.courses
+      .filter((course) => !sql.includes('where program_id = $1') || Number(course.program_id) === Number(params[0]))
+      .sort((left, right) => String(left.code).localeCompare(String(right.code)))
+      .map((course) => ({
+        id: course.id,
+        program_id: course.program_id || null,
+        semester_id: course.semester_id || null,
+        code: course.code,
+        title: course.title,
+        description: course.description || null,
+        image_url: course.image_url || null,
+      }));
+    return localRows(courses);
+  }
+
   if (sql.includes('from users where lower(email) = lower($1) limit 1')) {
     const user = findUserByEmail(params[0]);
     return localRows(user ? [publicUser(user)] : []);
+  }
+
+  if (sql.includes('from users where google_sub = $1 limit 1')) {
+    const user = localState.users.find((item) => item.google_sub === params[0]) || null;
+    return localRows(user ? [publicUser(user)] : []);
+  }
+
+  if (sql.startsWith('update users set google_sub = $1 where id = $2 and google_sub is null')) {
+    const user = findUser(params[1]);
+    if (!user || user.google_sub) return localRows([]);
+    user.google_sub = params[0];
+    saveEnrollments();
+    return localRows([publicUser(user)]);
   }
 
   if (sql.includes('from users where id = $1 limit 1')) {
@@ -449,6 +626,15 @@ async function localQuery(text, params = []) {
     return localRows([{
       count: localState.users.filter((user) => (user.role || 'student') === params[0]).length,
     }]);
+  }
+
+  if (sql.startsWith('select ge.joined_at from group_enrollments ge where ge.user_id = $1 order by ge.joined_at asc')) {
+    const userId = Number(params[0]);
+    const rows = localState.groups.flatMap((group) => (group.enrollments || [])
+      .filter((entry) => Number(entry.user_id) === userId)
+      .map((entry) => ({ joined_at: entry.joinedAt || entry.enrolledAt || Date.now() })))
+      .sort((left, right) => new Date(left.joined_at).getTime() - new Date(right.joined_at).getTime());
+    return localRows(rows);
   }
 
   if (sql.includes('from group_enrollments where group_id = $1 and user_id = $2 limit 1')) {
@@ -533,6 +719,13 @@ async function localQuery(text, params = []) {
   }
 
   if (sql.startsWith('insert into users')) {
+    if (params[5] && localState.users.some((user) =>
+      user.google_sub === params[5] || String(user.email).toLowerCase() === String(params[0]).toLowerCase(),
+    )) {
+      const error = new Error('Google identity or email is already registered.');
+      error.code = '23505';
+      throw error;
+    }
     const user = {
       id: nextId(localState.users),
       email: params[0],
@@ -540,6 +733,7 @@ async function localQuery(text, params = []) {
       password_hash: params[2] || '',
       university: params[3] || '',
       program: params[4] || '',
+      google_sub: params[5] || null,
       role: 'student',
       is_suspended: false,
       status: 'active',
@@ -558,6 +752,12 @@ async function localQuery(text, params = []) {
     return localRows(localState.notifications
       .filter((item) => Number(item.user_id) === Number(params[0]))
       .sort((left, right) => new Date(right.created_at).getTime() - new Date(left.created_at).getTime()));
+  }
+
+  if (sql.includes('from ai_interactions where id = $1 and user_id = $2 limit 1')) {
+    const interaction = localState.ai_interactions.find((item) =>
+      Number(item.id) === Number(params[0]) && Number(item.user_id) === Number(params[1]));
+    return localRows(interaction ? [{ id: interaction.id }] : []);
   }
 
   if (sql.startsWith('insert into notifications')) {
@@ -741,13 +941,19 @@ async function localQuery(text, params = []) {
   if (sql.includes('from sessions s join study_groups g on g.id = s.group_id order by s.starts_at asc nulls last, s.id asc')) {
     return localRows(localState.sessions.map((session) => {
       const group = findGroup(session.group_id) || {};
+      const userId = Number(params[0]);
       return {
         ...session,
         group_name: group.name || session.group || '',
         course_code: group.course_code || '',
         group_owner_user_id: group.owner_user_id || null,
         enrollment_count: session.enrollments?.length || 0,
-        is_enrolled: (session.enrollments || []).some((entry) => Number(entry.user_id) === Number(params[0])),
+        is_enrolled: (session.enrollments || []).some((entry) => Number(entry.user_id) === userId),
+        my_rsvp: localState.session_rsvps.find(
+          (entry) => Number(entry.session_id) === Number(session.id) && Number(entry.user_id) === userId,
+        )?.status || null,
+        can_rsvp: Number(group.owner_user_id) === userId
+          || (group.enrollments || []).some((entry) => Number(entry.user_id) === userId),
       };
     }));
   }
@@ -835,8 +1041,15 @@ async function localQuery(text, params = []) {
 
   if (sql.startsWith('delete from study_groups')) {
     const removed = findGroup(params[0]);
+    const removedSessionIds = new Set(
+      localState.sessions
+        .filter((session) => Number(session.group_id) === Number(params[0]))
+        .map((session) => Number(session.id)),
+    );
     localState.groups = localState.groups.filter((group) => Number(group.id) !== Number(params[0]));
     localState.sessions = localState.sessions.filter((session) => Number(session.group_id) !== Number(params[0]));
+    localState.student_messages = localState.student_messages.filter((message) => Number(message.group_id) !== Number(params[0]));
+    localState.session_rsvps = localState.session_rsvps.filter((entry) => !removedSessionIds.has(Number(entry.session_id)));
     saveEnrollments();
     return localRows(removed ? [{ id: removed.id }] : []);
   }
@@ -907,6 +1120,7 @@ async function localQuery(text, params = []) {
 
   if (sql.startsWith('delete from sessions')) {
     localState.sessions = localState.sessions.filter((session) => Number(session.id) !== Number(params[0]));
+    localState.session_rsvps = localState.session_rsvps.filter((entry) => Number(entry.session_id) !== Number(params[0]));
     saveEnrollments();
     return localRows([]);
   }
@@ -986,6 +1200,36 @@ async function localQuery(text, params = []) {
       saveEnrollments();
     }
     return localRows([]);
+  }
+
+  if (sql.startsWith('insert into learning_activity')) {
+    const isCourseOpen = params.length === 2;
+    localState.learning_activity.push({
+      user_id: Number(params[0]),
+      resource_id: isCourseOpen ? null : Number(params[1]),
+      resource_title: isCourseOpen ? params[1] : params[2],
+      created_at: new Date().toISOString(),
+    });
+    saveEnrollments();
+    return localRows([]);
+  }
+
+  if (sql.startsWith('select la.created_at, la.user_id, la.resource_title')) {
+    const since = new Date(params[0]).getTime();
+    const userId = params[1] === null || params[1] === undefined ? null : Number(params[1]);
+    return localRows(localState.learning_activity
+      .filter((entry) => new Date(entry.created_at).getTime() >= since)
+      .filter((entry) => {
+        const user = findUser(entry.user_id);
+        return user && (userId === null ? user.role === 'student' : Number(entry.user_id) === userId);
+      })
+      .sort((left, right) => new Date(left.created_at).getTime() - new Date(right.created_at).getTime())
+      .map((entry) => ({
+        created_at: entry.created_at,
+        user_id: entry.user_id,
+        resource_title: entry.resource_title,
+        resource_id: entry.resource_id ?? null,
+      })));
   }
 
   if (sql.includes('from resources r') && sql.includes('order by r.created_at desc, r.id desc')) {
@@ -1794,10 +2038,16 @@ export async function exportUserData(userId) {
       reports: localState.content_reports
         .filter((item) => Number(item.reporter_id) === Number(userId))
         .sort((left, right) => new Date(right.created_at).getTime() - new Date(left.created_at).getTime()),
+      directMessages: localState.student_direct_messages
+        .filter((message) => Number(message.sender_user_id) === Number(userId) || Number(message.recipient_user_id) === Number(userId)),
+      groupMessages: localState.student_messages
+        .filter((message) => Number(message.sender_user_id) === Number(userId)),
+      sessionRsvps: localState.session_rsvps
+        .filter((entry) => Number(entry.user_id) === Number(userId)),
     };
   }
 
-  const [notificationsResult, aiInteractionsResult, reportsResult] = await Promise.all([
+  const [notificationsResult, aiInteractionsResult, reportsResult, directMessagesResult, groupMessagesResult, sessionRsvpsResult] = await Promise.all([
     pool.query(
       `SELECT id, type, title, message, created_at, read_at
        FROM notifications
@@ -1819,6 +2069,27 @@ export async function exportUserData(userId) {
        ORDER BY created_at DESC LIMIT 200;`,
       [userId],
     ),
+    pool.query(
+      `SELECT id, sender_user_id, recipient_user_id, body, created_at
+       FROM student_direct_messages
+       WHERE sender_user_id = $1 OR recipient_user_id = $1
+       ORDER BY created_at DESC LIMIT 500;`,
+      [userId],
+    ),
+    pool.query(
+      `SELECT id, group_id, sender_user_id, body, created_at
+       FROM student_messages
+       WHERE sender_user_id = $1
+       ORDER BY created_at DESC LIMIT 500;`,
+      [userId],
+    ),
+    pool.query(
+      `SELECT session_id, user_id, status, updated_at
+       FROM session_rsvps
+       WHERE user_id = $1
+       ORDER BY updated_at DESC LIMIT 500;`,
+      [userId],
+    ),
   ]);
 
   return {
@@ -1827,6 +2098,9 @@ export async function exportUserData(userId) {
     notifications: notificationsResult.rows,
     aiInteractions: aiInteractionsResult.rows,
     reports: reportsResult.rows,
+    directMessages: directMessagesResult.rows,
+    groupMessages: groupMessagesResult.rows,
+    sessionRsvps: sessionRsvpsResult.rows,
   };
 }
 
@@ -1841,6 +2115,13 @@ export async function deleteUserAccount(userId) {
     localState.ai_interactions = localState.ai_interactions.filter((item) => Number(item.user_id) !== Number(userId));
     localState.content_reports = localState.content_reports.filter((item) => Number(item.reporter_id) !== Number(userId));
     localState.course_enrollments = localState.course_enrollments.filter((entry) => Number(entry.user_id) !== Number(userId));
+    localState.student_direct_messages = localState.student_direct_messages.filter(
+      (message) => Number(message.sender_user_id) !== Number(userId) && Number(message.recipient_user_id) !== Number(userId),
+    );
+    localState.student_messages = localState.student_messages.filter(
+      (message) => Number(message.sender_user_id) !== Number(userId),
+    );
+    localState.session_rsvps = localState.session_rsvps.filter((entry) => Number(entry.user_id) !== Number(userId));
     localState.groups = localState.groups.map((group) => ({
       ...group,
       owner_user_id: Number(group.owner_user_id) === Number(userId) ? null : group.owner_user_id,

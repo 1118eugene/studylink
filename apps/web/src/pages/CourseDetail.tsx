@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import { apiFetch, openResourceUrl } from '../lib/apiClient';
-import { buildCourseContent, buildStudyLinkAiResponse, getCourseTopicLesson } from '../lib/studylinkContent';
+import { buildCourseContent, getCourseTopicLesson } from '../lib/studylinkContent';
 import { addNotification } from '../lib/notifications';
 import PageHeader from '../components/PageHeader';
 
@@ -23,13 +23,23 @@ const materialTabs = [
   { key: 'papers', label: 'Past papers' },
 ];
 
+type CourseAiMessage = {
+  role: 'user' | 'assistant';
+  content: string;
+  privacyNotice?: string;
+  verificationNotice?: string;
+};
+
 function CourseDetail() {
   const { id } = useParams();
   const [course, setCourse] = useState<any | null>(null);
   const [loading, setLoading] = useState(true);
   const [selectedTab, setSelectedTab] = useState('overview');
-  const [question, setQuestion] = useState('Give me notes and revision guidance for the hardest topic in this course.');
-  const [submittedQuestion, setSubmittedQuestion] = useState(question);
+  const [question, setQuestion] = useState('');
+  const [aiCourseContextCode, setAiCourseContextCode] = useState('');
+  const [aiConversation, setAiConversation] = useState<CourseAiMessage[]>([]);
+  const [aiError, setAiError] = useState('');
+  const [askingAi, setAskingAi] = useState(false);
   const [enrollmentError, setEnrollmentError] = useState('');
   const [enrollmentSaving, setEnrollmentSaving] = useState(false);
   const [selectedLearningResource, setSelectedLearningResource] = useState<any | null>(null);
@@ -38,6 +48,9 @@ function CourseDetail() {
   const courseQuery = course
     ? `courseCode=${encodeURIComponent(course.code)}&courseName=${encodeURIComponent(course.title)}`
     : '';
+  const aiWorkspaceUrl = aiCourseContextCode
+    ? `/ask-ai?course=${encodeURIComponent(aiCourseContextCode)}`
+    : '/ask-ai?course=';
 
   useEffect(() => {
     const hash = window.location.hash.replace('#', '');
@@ -51,10 +64,17 @@ function CourseDetail() {
   useEffect(() => {
     if (!id) return;
 
+    setAiCourseContextCode('');
     apiFetch(`/api/courses/${id}`)
       .then((response) => response.ok ? response.json() : { course: null })
-      .then((data) => setCourse(buildCourseContent(data.course || { id })))
-      .catch(() => setCourse(buildCourseContent({ id })))
+      .then((data) => {
+        setCourse(buildCourseContent(data.course || { id }));
+        setAiCourseContextCode(typeof data.course?.code === 'string' ? data.course.code : '');
+      })
+      .catch(() => {
+        setCourse(buildCourseContent({ id }));
+        setAiCourseContextCode('');
+      })
       .finally(() => setLoading(false));
   }, [id]);
 
@@ -69,11 +89,6 @@ function CourseDetail() {
       papers: resources.filter((resource: any) => resource.type === 'Past Paper'),
     };
   }, [course]);
-
-  const aiResponse = useMemo(
-    () => buildStudyLinkAiResponse(submittedQuestion, course?.code),
-    [course?.code, submittedQuestion],
-  );
 
   const openResource = (url?: string) => {
     if (!url) return;
@@ -109,7 +124,7 @@ function CourseDetail() {
     if (!course) return;
     setFetchingCurated(true);
     try {
-      const response = await apiFetch('/api/ai/fetch', { method: 'POST', body: JSON.stringify({ courseCode: course.code, topic: topic || aiResponse.headline }) });
+      const response = await apiFetch('/api/ai/fetch', { method: 'POST', body: JSON.stringify({ courseCode: course.code, topic: topic || question || course.title }) });
       if (response.ok) {
         const data = await response.json();
         setCuratedResults(data.results || []);
@@ -123,6 +138,55 @@ function CourseDetail() {
       addNotification({ id: `fetch-ex-${Date.now()}`, title: 'Fetch error', message: 'Error fetching curated results.', createdAt: new Date().toISOString() });
     } finally {
       setFetchingCurated(false);
+    }
+  }
+
+  async function askCourseAI() {
+    const prompt = question.trim();
+    if (!course || !prompt || askingAi) return;
+    if (prompt.length > 1000) {
+      setAiError('Keep your question to 1,000 characters or fewer.');
+      return;
+    }
+
+    setAiError('');
+    setAskingAi(true);
+    try {
+      const response = await apiFetch('/api/ai/ask', {
+        method: 'POST',
+        body: JSON.stringify({
+          ...(aiCourseContextCode ? { courseCode: aiCourseContextCode } : {}),
+          prompt,
+          messages: aiConversation.slice(-8).map(({ role, content }) => ({ role, content })),
+        }),
+      });
+      const payload = await response.json();
+      if (!response.ok) throw new Error(payload.message || 'StudyLink AI is unavailable.');
+      if (typeof payload.reply !== 'string' || !payload.reply.trim()) {
+        throw new Error('StudyLink AI returned no answer.');
+      }
+
+      setAiConversation((current) => {
+        const nextConversation: CourseAiMessage[] = [
+        ...current,
+        { role: 'user', content: prompt },
+        {
+          role: 'assistant',
+          content: payload.reply,
+          ...(typeof payload.privacyNotice === 'string' ? { privacyNotice: payload.privacyNotice } : {}),
+          ...(typeof payload.verificationNotice === 'string' ? { verificationNotice: payload.verificationNotice } : {}),
+        },
+        ];
+        return nextConversation.slice(-8);
+      });
+      setQuestion('');
+    } catch (error) {
+      const message = error instanceof Error ? error.message : 'StudyLink AI is unavailable.';
+      setAiError(/remains in the box/i.test(message)
+        ? message
+        : `${message} Your question remains in the box; try again when the provider is available.`);
+    } finally {
+      setAskingAi(false);
     }
   }
 
@@ -182,7 +246,7 @@ function CourseDetail() {
       <p className="empty-text">No {label.toLowerCase()} are available for this course right now.</p>
       <p className="empty-help">Try the AI guide or the Learning Hub to find related notes, videos, or practice resources.</p>
       <div className="detail-action-row" style={{ gap: '0.75rem', flexWrap: 'wrap', marginTop: '1rem' }}>
-        <Link to={`/ask-ai?course=${encodeURIComponent(course?.code || '')}`} className="button button-primary button-sm">
+        <Link to={aiWorkspaceUrl} className="button button-primary button-sm">
           Ask StudyLink AI
         </Link>
         <Link to="/learning?view=library" className="button button-secondary button-sm">
@@ -468,11 +532,15 @@ function CourseDetail() {
           <div className="detail-panel">
             <div className="section-header">
               <h3>Ask StudyLink AI</h3>
-              <Link to={`/ask-ai?course=${encodeURIComponent(course.code)}`} className="button button-secondary button-sm">
+              <Link to={aiWorkspaceUrl} className="button button-secondary button-sm">
                 Open full AI workspace
               </Link>
             </div>
-            <p>Ask for notes, explanations, revision plans, MCQs, or what to study next in this course.</p>
+            <p>
+              {aiCourseContextCode
+                ? 'Ask for notes, explanations, revision plans, MCQs, or what to study next using this course context.'
+                : 'This catalogue entry is not connected to the server course catalogue, so questions will be handled as general questions.'}
+            </p>
             <label htmlFor="course-ai-question">Your question</label>
             <textarea
               id="course-ai-question"
@@ -480,44 +548,38 @@ function CourseDetail() {
               onChange={(event) => setQuestion(event.target.value)}
               placeholder="Ask StudyLink AI about this course..."
               className="studylink-input"
+              maxLength={1000}
               onKeyDown={(e) => {
                 if (e.key === 'Enter' && !e.shiftKey) {
                   e.preventDefault();
-                  setSubmittedQuestion(question);
-                  // also fetch curated results immediately
-                  fetchCuratedResults(question);
+                  void askCourseAI();
                 }
               }}
             />
+            <p className="form-help">{question.length}/1000 characters. Do not include sensitive personal information.</p>
             <div className="detail-action-row" style={{ marginTop: '1rem' }}>
-              <button type="button" className="button button-primary" onClick={() => setSubmittedQuestion(question)}>
-                Get academic guidance
+              <button type="button" className="button button-primary" disabled={askingAi || !question.trim()} onClick={() => void askCourseAI()}>
+                {askingAi ? 'Waiting for StudyLink AI…' : 'Ask StudyLink AI'}
+              </button>
+              <button type="button" className="button button-secondary" disabled={!aiConversation.length || askingAi} onClick={() => setAiConversation([])}>
+                Clear conversation
               </button>
             </div>
-            <div className="detail-panel" style={{ marginTop: '1rem' }}>
-              <strong>{aiResponse.headline}</strong>
-              <p style={{ marginTop: '0.75rem' }}>{aiResponse.explanation}</p>
-              <ul className="detail-list compact-list">
-                {aiResponse.nextSteps.map((step) => (
-                  <li key={step}>{step}</li>
+            <p role="alert" className="form-error" aria-live="polite">{aiError}</p>
+            {aiConversation.length ? (
+              <div className="detail-panel" style={{ marginTop: '1rem' }} aria-live="polite">
+                {aiConversation.map((message, index) => (
+                  <article key={`${message.role}-${index}`} className="detail-summary-card">
+                    <strong>{message.role === 'assistant' ? 'StudyLink AI' : 'You'}</strong>
+                    <p>{message.content}</p>
+                    {message.privacyNotice ? <p>{message.privacyNotice}</p> : null}
+                    {message.verificationNotice ? <p>{message.verificationNotice}</p> : null}
+                  </article>
                 ))}
-              </ul>
-            </div>
-            <div className="detail-card-grid" style={{ marginTop: '1rem' }}>
-              {aiResponse.recommendedResources.map((resource) => (
-                <article key={resource.id} className="detail-summary-card">
-                  <strong>{resource.title}</strong>
-                  <p>{resource.description}</p>
-                  <button type="button" className="button button-secondary button-sm" onClick={() => {
-                    setSelectedLearningResource(resource);
-                    setSelectedLearningTopic(null);
-                    setSelectedTab('notes');
-                  }}>
-                    Start with course outline
-                  </button>
-                </article>
-              ))}
-            </div>
+              </div>
+            ) : (
+              <p className="detail-empty-copy">No answer is generated until StudyLink AI is available from the server.</p>
+            )}
           </div>
         );
       default:
@@ -569,7 +631,7 @@ function CourseDetail() {
                 >
                   {enrollmentSaving ? 'Saving…' : course.isEnrolled ? 'Withdraw from course' : 'Enroll in course'}
                 </button>
-                <Link to={`/ask-ai?course=${encodeURIComponent(course.code)}`} className="button button-secondary">
+                <Link to={aiWorkspaceUrl} className="button button-secondary">
                   Ask StudyLink AI
                 </Link>
                 <Link to="/courses" className="button button-secondary">Back to courses</Link>
@@ -637,51 +699,12 @@ function CourseDetail() {
 
           {activeHubTab === 'overview' || activeHubTab === 'content' ? <aside className="detail-panel" style={{ alignSelf: 'start' }}>
             <div className="section-header">
-              <h3>StudyLink AI — Quick research</h3>
-              <button
-                type="button"
-                className="text-button"
-                onClick={() => setSubmittedQuestion(question)}
-              >
-                Refresh
-              </button>
+              <h3>StudyLink AI</h3>
+              <Link to={aiWorkspaceUrl} className="button button-secondary button-sm">
+                Open AI workspace
+              </Link>
             </div>
-
-            <p style={{ marginTop: 0 }}>{aiResponse.explanation}</p>
-
-            <div style={{ marginTop: '1rem' }}>
-              <strong>Recommended next steps</strong>
-              <ul className="detail-list compact-list">
-                {aiResponse.nextSteps.map((step) => <li key={step}>{step}</li>)}
-              </ul>
-            </div>
-
-            <div style={{ marginTop: '1rem' }}>
-              <strong>Recommended resources</strong>
-              <div className="detail-card-grid" style={{ marginTop: '0.5rem' }}>
-                {aiResponse.recommendedResources.map((resource) => {
-                  const isExternal = typeof resource.url === 'string' && /^https?:\/\//i.test(resource.url);
-                  return (
-                    <article key={resource.id} className="detail-summary-card">
-                      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline' }}>
-                        <strong style={{ fontSize: '0.95rem' }}>{resource.title}</strong>
-                        {isExternal ? <span className="badge">External</span> : null}
-                      </div>
-                      <p style={{ marginTop: '0.35rem' }}>{resource.description}</p>
-                      <div className="detail-summary-actions" style={{ marginTop: '0.5rem' }}>
-                        <button type="button" className="button button-secondary button-sm" onClick={() => {
-                          setSelectedLearningResource(resource);
-                          setSelectedLearningTopic(null);
-                          setSelectedTab('notes');
-                        }}>
-                          {isExternal ? 'Study topics first' : 'Open course outline'}
-                        </button>
-                      </div>
-                    </article>
-                  );
-                })}
-              </div>
-            </div>
+            <p style={{ marginTop: 0 }}>Course answers come from the configured StudyLink AI provider. No local answer is generated when the provider is unavailable.</p>
 
               {curatedResults.length > 0 ? (
                 <div style={{ marginTop: '1rem' }}>
@@ -755,24 +778,14 @@ function CourseDetail() {
               ) : null}
 
             <div style={{ marginTop: '1rem' }}>
-              <strong>Research mode</strong>
-              <p style={{ marginTop: 0 }}>Ask StudyLink AI to fetch curated external notes, PDFs, MCQs and past papers. Use the question box at the bottom of the hub to refine your request.</p>
+              <strong>External study links</strong>
+              <p style={{ marginTop: 0 }}>Find links for a topic. External search results are not vetted answers; check them against your course materials.</p>
               <div style={{ marginTop: '0.5rem' }}>
-                <button type="button" className="button button-primary button-sm" disabled={fetchingCurated} onClick={() => fetchCuratedResults(aiResponse.headline)}>
-                  {fetchingCurated ? 'Fetching…' : 'Fetch curated results'}
+                <button type="button" className="button button-primary button-sm" disabled={fetchingCurated} onClick={() => fetchCuratedResults(question || course?.title)}>
+                  {fetchingCurated ? 'Finding links…' : 'Find study links'}
                 </button>
               </div>
             </div>
-            {aiResponse.externalLinks && aiResponse.externalLinks.length > 0 ? (
-              <div style={{ marginTop: '1rem' }}>
-                <strong>Quick searches</strong>
-                <ul className="detail-list compact-list" style={{ marginTop: '0.5rem' }}>
-                  {aiResponse.externalLinks.map((link) => (
-                    <li key={link.url}><a href={link.url} target="_blank" rel="noreferrer">{link.label}</a></li>
-                  ))}
-                </ul>
-              </div>
-            ) : null}
           </aside> : null}
         </div>
       </div>

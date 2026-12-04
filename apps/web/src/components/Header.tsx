@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { Link, NavLink } from 'react-router-dom';
 import logo from '../assets/images/studylinklogo.webp';
+import DownloadAppLink from './DownloadAppLink';
 import ThemeToggle from './ThemeToggle';
 
 const links = [
@@ -51,7 +52,7 @@ function Header() {
           <ThemeToggle />
           <Link to="/login" className="button button-secondary button-sm" onClick={() => setMenuOpen(false)}>Sign in</Link>
           <Link to="/admin/login" className="button button-secondary button-sm" onClick={() => setMenuOpen(false)}>Admin sign in</Link>
-          <Link to="/install" className="button button-secondary button-sm" onClick={() => setMenuOpen(false)}>Download app</Link>
+          <DownloadAppLink className="button button-secondary button-sm" onClick={() => setMenuOpen(false)} />
           <Link to="/signup" className="button button-primary button-sm" onClick={() => setMenuOpen(false)}>Create account</Link>
         </div>
       </div>

@@ -807,6 +807,38 @@ nav {
   margin-bottom: 1.5rem;
 }
 
+.auth-divider {
+  display: flex;
+  align-items: center;
+  gap: 0.8rem;
+  margin: 0 0 1rem;
+  color: var(--sl-text-secondary);
+  font-size: 0.85rem;
+}
+
+.auth-divider::before,
+.auth-divider::after {
+  height: 1px;
+  flex: 1;
+  background: var(--sl-border-subtle);
+  content: '';
+}
+
+.google-signin-button {
+  display: flex;
+  min-height: 44px;
+  justify-content: center;
+}
+
+.google-signin-wrap {
+  margin-bottom: 1.5rem;
+}
+
+.google-signin-note {
+  margin-top: 0.65rem;
+  text-align: center;
+}
+
 .form-group {
   display: grid;
   gap: 0.65rem;
@@ -1548,6 +1580,10 @@ nav {
   .public-content {
     padding: 0 1rem 2rem;
   }
+
+  .authenticated-shell .app-content {
+    padding-bottom: calc(6.5rem + env(safe-area-inset-bottom, 0px));
+  }
 }
 
 @media (max-width: 720px) {
@@ -2017,18 +2053,22 @@ nav {
 
   .mobile-auth-nav {
     width: 100%;
-    background: #111b33;
-    border-bottom: 1px solid rgba(255, 255, 255, 0.08);
-    position: sticky;
-    top: 0;
-    z-index: 15;
+    background: #ffffff;
+    border-top: 1px solid #d7deeb;
+    box-shadow: 0 -8px 24px rgba(28, 47, 107, 0.1);
+    position: fixed;
+    right: 0;
+    bottom: 0;
+    left: 0;
+    z-index: 40;
+    padding-bottom: env(safe-area-inset-bottom, 0px);
   }
 
   .mobile-auth-nav-links {
     display: grid;
-    grid-template-columns: repeat(5, minmax(0, 1fr));
-    gap: 0.5rem;
-    padding: 0.5rem 0.75rem 0.7rem;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 0.25rem;
+    padding: 0.35rem 0.5rem 0.4rem;
   }
 
   .mobile-auth-nav-link {
@@ -2038,10 +2078,10 @@ nav {
     justify-content: center;
     gap: 0.2rem;
     min-height: 52px;
-    padding: 0.5rem 0.55rem;
-    border-radius: 14px;
-    color: #eef2ff;
-    background: rgba(255, 255, 255, 0.08);
+    padding: 0.4rem 0.25rem;
+    border-radius: 12px;
+    color: #1c2f6b;
+    background: #ffffff;
     text-decoration: none;
     font-weight: 600;
     font-size: 0.78rem;
@@ -2062,7 +2102,7 @@ nav {
 
   .mobile-auth-nav-link.active,
   .mobile-auth-nav-link:hover {
-    background: rgba(37, 99, 235, 0.95);
+    background: #3366ff;
     color: #ffffff;
   }
 
@@ -2072,7 +2112,7 @@ nav {
     align-items: center;
     gap: 0.65rem;
     padding: 0.75rem 0.85rem;
-    background: linear-gradient(135deg, #0f172a 0%, #1d4ed8 100%);
+    background: #1c2f6b;
     color: #ffffff;
     position: sticky;
     top: 0;
@@ -2081,7 +2121,7 @@ nav {
 
   .mobile-auth-kicker {
     margin: 0 0 0.15rem;
-    color: #93c5fd;
+    color: #c8d9f1;
     font-size: 0.74rem;
     letter-spacing: 0.08em;
     text-transform: uppercase;

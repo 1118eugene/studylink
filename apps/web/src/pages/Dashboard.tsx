@@ -113,6 +113,21 @@ type PublicAiProviderStatus = Pick<
   | 'responseSource' | 'externalRequestsTracked' | 'promptPrivacy'
 >;
 
+type LearningAnalytics = {
+  periodDays: number;
+  totalViews: number;
+  activeDays: number;
+  uniqueMaterials: number;
+  courseOpens?: number;
+  courseActiveDays?: number;
+  uniqueCourses?: number;
+  activeLearners?: number;
+  daily: Array<{ date: string; views: number }>;
+  courseDaily?: Array<{ date: string; views: number }>;
+  topMaterials: Array<{ title: string; views: number }>;
+  topCourses?: Array<{ title: string; views: number }>;
+};
+
 type DashboardData = {
   courses: Course[];
   groups: StudyGroup[];
@@ -123,6 +138,7 @@ type DashboardData = {
   health: { status: string; database: string };
   profile: Profile;
   aiStatus: PublicAiProviderStatus;
+  learningAnalytics: LearningAnalytics;
   users?: AdminUser[];
   reports?: ContentReport[];
   auditEvents?: AuditEvent[];
@@ -184,6 +200,28 @@ async function loadJson<T>(path: string): Promise<T> {
   return payload as T;
 }
 
+function emptyLearningAnalytics(): LearningAnalytics {
+  const daily = Array.from({ length: 30 }, (_, index) => {
+    const date = new Date();
+    date.setUTCHours(0, 0, 0, 0);
+    date.setUTCDate(date.getUTCDate() - (29 - index));
+    return { date: date.toISOString().slice(0, 10), views: 0 };
+  });
+  return {
+    periodDays: 30,
+    totalViews: 0,
+    activeDays: 0,
+    uniqueMaterials: 0,
+    courseOpens: 0,
+    courseActiveDays: 0,
+    uniqueCourses: 0,
+    daily,
+    courseDaily: daily,
+    topMaterials: [],
+    topCourses: [],
+  };
+}
+
 function isUpcoming(session: StudySession) {
   return Boolean(session.startsAt
     && new Date(session.startsAt).getTime() >= Date.now()
@@ -205,7 +243,7 @@ function Dashboard() {
       setLoading(true);
       setError('');
       try {
-        const [courses, groups, sessions, resources, myResources, notifications, health, profile, aiStatus] = await Promise.all([
+        const [courses, groups, sessions, resources, myResources, notifications, health, profile, aiStatus, learningAnalytics] = await Promise.all([
           loadJson<{ courses: Course[] }>('/api/courses'),
           loadJson<{ groups: StudyGroup[] }>('/api/groups'),
           loadJson<{ sessions: StudySession[] }>('/api/sessions'),
@@ -215,6 +253,7 @@ function Dashboard() {
           loadJson<{ status: string; database: string }>('/api/health'),
           loadJson<Profile>('/api/profile'),
           loadJson<{ provider: PublicAiProviderStatus }>('/api/ai/status'),
+          loadJson<LearningAnalytics>('/api/analytics/learning').catch(() => emptyLearningAnalytics()),
         ]);
 
         const dashboard: DashboardData = {
@@ -227,6 +266,7 @@ function Dashboard() {
           health,
           profile,
           aiStatus: aiStatus.provider,
+          learningAnalytics,
         };
 
         if (isAdmin) {
@@ -277,19 +317,18 @@ function Dashboard() {
 
   const stats: Stat[] = data && isAdmin
     ? [
-      { label: 'Registered accounts', value: data.users?.length || 0, detail: `${data.users?.filter((item) => item.role === 'student').length || 0} student accounts`, href: '/admin/users' },
-      { label: 'Study groups in directory', value: data.groups.length, detail: `${data.groups.reduce((total, item) => total + item.members, 0)} memberships`, href: '/groups' },
-      { label: 'Upcoming sessions', value: upcomingSessions.length, detail: `${data.sessions.length} scheduled in total`, href: '/sessions' },
-      { label: 'Reports awaiting review', value: pendingReports.length, detail: 'Student-submitted moderation queue', href: '/admin/reports' },
-      { label: 'Shared resources', value: data.resources.length, detail: `${data.resources.reduce((total, item) => total + item.downloads, 0)} recorded opens`, href: '/learning?view=resources' },
-      { label: 'Suspended accounts', value: data.users?.filter((item) => item.is_suspended).length || 0, detail: 'Access can be restored by an administrator', href: '/admin/users' },
+      { label: 'Accounts', value: data.users?.length || 0, detail: 'Registered user accounts', href: '/admin/users' },
+      { label: 'Pending reports', value: pendingReports.length, detail: 'Awaiting moderation', href: '/admin/reports' },
+      { label: 'Audit events', value: data.auditEvents?.length || 0, detail: 'Recent recorded activity', href: '/admin/users' },
     ]
     : [];
 
-  const title = isAdmin ? 'Administrator overview' : isModerator ? 'Moderator overview' : 'Your study overview';
+  const title = isAdmin ? 'Admin dashboard' : isModerator ? 'Moderator dashboard' : 'Student dashboard';
   const description = isAdmin
-    ? 'A live operational view of accounts, academic activity, moderation, audit events, and the optional AI integration.'
-    : 'Open a course to find its materials, study groups, and sessions.';
+    ? 'Monitor platform activity and admin tools.'
+    : isModerator
+      ? 'Study activity and report review.'
+      : 'Courses, groups, sessions, and resources.';
 
   return (
     <section className="dashboard-page workspace-page">
@@ -299,18 +338,9 @@ function Dashboard() {
           eyebrow={`${displayUser?.role || 'student'} workspace · ${displayUser?.university || 'StudyLink'}`}
           title={title}
           description={description}
-          stats={isAdmin ? [
-            { label: 'Signed in as', value: displayUser?.name || 'StudyLink user' },
-            { label: 'Programme', value: displayUser?.program || displayUser?.major || displayUser?.yearOfStudy || 'Not set in profile' },
-          ] : []}
-          actions={isAdmin ? (
-            <div className="dashboard-summary-actions">
-              <Link to="/profile" className="button button-secondary">Review my profile</Link>
-              <Link to="/admin/ai-provider" className="button button-primary">AI service console</Link>
-            </div>
-          ) : undefined}
         />
 
+        <div className="dashboard-content-sheet">
         {error ? (
           <div className="dashboard-error" role="alert">
             <strong>Dashboard data is unavailable.</strong>
@@ -328,14 +358,17 @@ function Dashboard() {
                 {stats.map((stat) => (
                   <Link key={stat.label} to={stat.href} className="stat-card stat-card-link dashboard-stat-detail">
                     <div className="stat-content">
-                      <p className="stat-label">{stat.label}</p>
                       <p className="stat-value">{stat.value}</p>
-                      <span className="dashboard-stat-caption">{stat.detail}</span>
+                      <p className="stat-label">{stat.label}</p>
                     </div>
                   </Link>
                 ))}
               </div>
             </section> : null}
+
+            <LearningActivityPanel analytics={data.learningAnalytics} isAdmin={isAdmin} />
+
+            {isAdmin ? <SupervisorReviewSummary /> : null}
 
             {isAdmin ? (
               <AdminDashboard data={data} upcomingSessions={upcomingSessions} pendingReports={pendingReports} />
@@ -347,44 +380,200 @@ function Dashboard() {
               />
             )}
 
-            {isAdmin ? <section className="detail-panel dashboard-service-panel">
-              <div className="section-header">
-                <div>
-                  <p className="workspace-eyebrow">Shared system actor · {data.aiStatus.actorType}</p>
-                  <h2>AI provider status and last seen</h2>
-                </div>
+            {isAdmin ? <details className="detail-panel dashboard-accordion dashboard-service-panel">
+              <summary>
+                <span className="dashboard-accordion-heading">
+                  <strong>AI provider status</strong>
+                  <small>Shared service actor · {data.aiStatus.actorType}</small>
+                </span>
                 <span className={`dashboard-status-pill ${data.aiStatus.connected ? 'dashboard-status-ok' : 'dashboard-status-limited'}`}>
                   {data.aiStatus.connected ? 'Connected' : 'Not connected'}
                 </span>
-              </div>
-              <p>
-              The AI provider is an external service actor, not a StudyLink user account. Administrator records and
-              configuration remain restricted to administrators.
-              </p>
-              <p>{data.aiStatus.promptPrivacy}</p>
-              <div className="dashboard-detail-grid">
-                <StatusDetail label="Provider last seen" value={data.aiStatus.lastSeenAt ? new Date(data.aiStatus.lastSeenAt).toLocaleString() : 'Never connected'} />
-                <StatusDetail label="Status last checked" value={new Date(data.aiStatus.statusCheckedAt).toLocaleString()} />
-                <StatusDetail label="Current response source" value={data.aiStatus.responseSource} />
-                <StatusDetail label="AI support mode" value={data.aiStatus.mode} />
-                <StatusDetail label="External prompt requests" value={data.aiStatus.externalRequestsTracked ? 'Tracked' : 'None; provider not connected'} />
-              </div>
-              {isAdmin && data.provider ? (
+              </summary>
+              <div className="dashboard-accordion-content">
+                <p>
+                  The AI provider is an external service actor, not a StudyLink user account. Administrator records and
+                  configuration remain restricted to administrators.
+                </p>
+                <p>{data.aiStatus.promptPrivacy}</p>
                 <div className="dashboard-detail-grid">
-                  <StatusDetail label="Saved curated links" value={data.provider.curatedLinks} />
-                  <StatusDetail label="Links flagged for review" value={data.provider.flaggedLinks} />
+                  <StatusDetail label="Provider last seen" value={data.aiStatus.lastSeenAt ? new Date(data.aiStatus.lastSeenAt).toLocaleString() : 'Never connected'} />
+                  <StatusDetail label="Status last checked" value={new Date(data.aiStatus.statusCheckedAt).toLocaleString()} />
+                  <StatusDetail label="Current response source" value={data.aiStatus.responseSource} />
+                  <StatusDetail label="AI support mode" value={data.aiStatus.mode} />
+                  <StatusDetail label="External prompt requests" value={data.aiStatus.externalRequestsTracked ? 'Tracked' : 'None; provider not connected'} />
                 </div>
-              ) : null}
-              <div className="detail-action-row">
-                <Link to="/ask-ai" className="button button-secondary button-sm">Review student AI support</Link>
-                {isAdmin ? <Link to="/admin/ai-provider" className="button button-primary button-sm">Open integration details</Link> : null}
+                {data.provider ? (
+                  <div className="dashboard-detail-grid">
+                    <StatusDetail label="Saved curated links" value={data.provider.curatedLinks} />
+                    <StatusDetail label="Links flagged for review" value={data.provider.flaggedLinks} />
+                  </div>
+                ) : null}
+                <div className="detail-action-row">
+                  <Link to="/ask-ai" className="button button-secondary button-sm">Review student AI support</Link>
+                  <Link to="/admin/ai-provider" className="button button-primary button-sm">Open integration details</Link>
+                </div>
               </div>
-            </section>
-              : null}
+            </details> : null}
 
             {isAdmin ? <RequirementCoverage /> : null}
           </>
         ) : null}
+        </div>
+      </div>
+    </section>
+  );
+}
+
+function LearningActivityPanel({ analytics, isAdmin }: { analytics: LearningAnalytics; isAdmin: boolean }) {
+  const chartWidth = 600;
+  const chartHeight = 220;
+  const left = 42;
+  const right = 588;
+  const top = 14;
+  const bottom = 184;
+  const dailyActivity = isAdmin ? analytics.daily : analytics.courseDaily || [];
+  const sourceByDate = new Map(dailyActivity.map((day) => [day.date, day.views]));
+  const hasRecordedActivity = isAdmin ? analytics.totalViews > 0 : (analytics.courseOpens || 0) > 0;
+  const topItems = isAdmin ? analytics.topMaterials : analytics.topCourses || [];
+  const normalizedDaily = Array.from({ length: 30 }, (_, index) => {
+    const date = new Date();
+    date.setUTCHours(0, 0, 0, 0);
+    date.setUTCDate(date.getUTCDate() - (29 - index));
+    const isoDate = date.toISOString().slice(0, 10);
+    return { date: isoDate, views: sourceByDate.get(isoDate) || 0 };
+  });
+  const maxViews = Math.max(1, ...normalizedDaily.map((day) => day.views));
+  const tickSteps = Math.min(3, maxViews);
+  const getPoints = (values: number[]) => values.map((value, index) => {
+    const x = left + (normalizedDaily.length > 1 ? index * (right - left) / (normalizedDaily.length - 1) : 0);
+    const y = bottom - value * (bottom - top) / maxViews;
+    return { x, y };
+  });
+  const movingAverage = normalizedDaily.map((_, index) => {
+    const window = normalizedDaily.slice(Math.max(0, index - 6), index + 1);
+    return window.reduce((total, day) => total + day.views, 0) / window.length;
+  });
+  const getSmoothPath = (values: number[]) => {
+    const points = getPoints(values);
+    if (points.length === 0) return '';
+    if (points.length === 1) return `M ${points[0].x} ${points[0].y}`;
+    return points.slice(1).reduce((path, point, index) => {
+      const previous = points[index];
+      const midX = (previous.x + point.x) / 2;
+      return `${path} C ${midX} ${previous.y}, ${midX} ${point.y}, ${point.x} ${point.y}`;
+    }, `M ${points[0].x} ${points[0].y}`);
+  };
+  const linePath = getSmoothPath(normalizedDaily.map((day) => day.views));
+  const averagePath = getSmoothPath(movingAverage);
+  const dateLabels = [...new Set([0, 5, 11, 17, 23, 29]
+    .filter((index) => index < normalizedDaily.length))]
+    .map((index) => normalizedDaily[index])
+    .filter((day): day is LearningAnalytics['daily'][number] => Boolean(day));
+  const dateLabelIndices = dateLabels.map((day) => normalizedDaily.indexOf(day));
+  const topViews = Math.max(1, ...topItems.map((item) => item.views));
+  const metricItems = isAdmin
+    ? [
+      { value: analytics.totalViews, label: 'Student material opens' },
+      { value: analytics.activeLearners || 0, label: 'Active students' },
+      { value: analytics.uniqueMaterials, label: 'Materials viewed' },
+    ]
+    : [
+      { value: analytics.courseOpens || 0, label: 'Course opens' },
+      { value: analytics.courseActiveDays || 0, label: 'Active days' },
+      { value: analytics.uniqueCourses || 0, label: 'Courses opened' },
+    ];
+
+  return (
+    <section className="detail-panel dashboard-learning-activity" aria-labelledby="learning-activity-heading">
+      <div className="section-header dashboard-learning-activity-header">
+        <div>
+          <h2 id="learning-activity-heading">{isAdmin ? 'Student material activity' : 'Your course activity'}</h2>
+          <p>{hasRecordedActivity
+            ? `${isAdmin ? 'Learning material' : 'Course'} opens over the last ${analytics.periodDays} days`
+            : isAdmin
+              ? 'No learning activity recorded yet. Open a resource to start the trend.'
+              : 'No course activity recorded yet. Open a course to start the trend.'}</p>
+        </div>
+        <span className="panel-pill">Last 30 days</span>
+      </div>
+      <div className="dashboard-learning-metrics">
+        {metricItems.map((item) => (
+          <div className="dashboard-learning-metric" key={item.label}>
+            <strong>{item.value}</strong>
+            <span>{item.label}</span>
+          </div>
+        ))}
+      </div>
+      <div className="dashboard-learning-grid">
+        <div className="dashboard-learning-chart-wrap">
+          <h3>{isAdmin ? 'Daily material opens' : 'Daily course opens'}</h3>
+          <svg
+            className="dashboard-learning-chart"
+            viewBox={`0 0 ${chartWidth} ${chartHeight}`}
+            role="img"
+            aria-label={`Daily ${isAdmin ? 'learning material' : 'course'} opens over the last ${analytics.periodDays} days`}
+          >
+            {Array.from({ length: tickSteps + 1 }, (_, step) => {
+              const y = top + step * (bottom - top) / tickSteps;
+              const value = Math.round(maxViews * (tickSteps - step) / tickSteps);
+              return (
+                <g key={step}>
+                  <line x1={left} x2={right} y1={y} y2={y} className="dashboard-learning-gridline" />
+                  <text x={left - 10} y={y + 4} textAnchor="end" className="dashboard-learning-axis-label">{value}</text>
+                </g>
+              );
+            })}
+            {dateLabelIndices.map((index) => {
+              const x = left + (normalizedDaily.length > 1 ? index * (right - left) / (normalizedDaily.length - 1) : 0);
+              return <line key={`grid-${index}`} x1={x} x2={x} y1={top} y2={bottom} className="dashboard-learning-gridline" />;
+            })}
+            {linePath ? <path d={linePath} className="dashboard-learning-line" /> : null}
+            {averagePath ? <path d={averagePath} className="dashboard-learning-average-line" /> : null}
+            {getPoints(normalizedDaily.map((day) => day.views)).map((point, index) => ({ point, index })).filter(({ index }) => index % 7 === 0 || index === normalizedDaily.length - 1).map(({ point, index }) => (
+              <circle key={`point-${index}`} cx={point.x} cy={point.y} r="4" className="dashboard-learning-point">
+                <title>{normalizedDaily[index]?.date}: {normalizedDaily[index]?.views || 0} daily opens</title>
+              </circle>
+            ))}
+            {dateLabels.map((day) => {
+              const index = normalizedDaily.indexOf(day);
+              const x = left + (normalizedDaily.length > 1 ? index * (right - left) / (normalizedDaily.length - 1) : 0);
+              return (
+                <text key={day.date} x={x} y={chartHeight - 8} textAnchor="middle" className="dashboard-learning-axis-label">
+                  {new Date(`${day.date}T00:00:00Z`).toLocaleDateString(undefined, { month: 'short', day: 'numeric', timeZone: 'UTC' })}
+                </text>
+              );
+            })}
+          </svg>
+          <div className="dashboard-learning-chart-legend" aria-label="Chart legend">
+            <span className="dashboard-learning-legend-item is-daily">{isAdmin ? 'Daily opens' : 'Daily course opens'}</span>
+            <span className="dashboard-learning-legend-item is-average">7-day average</span>
+          </div>
+          <div className="dashboard-learning-series-values" aria-label="Latest chart values">
+            <span><strong>{isAdmin ? 'Daily opens' : 'Daily course opens'}</strong>: {normalizedDaily[normalizedDaily.length - 1]?.views || 0}</span>
+            <span><strong>7-day average</strong>: {Math.round(movingAverage[movingAverage.length - 1] || 0)}</span>
+          </div>
+        </div>
+        <div className="dashboard-learning-top">
+          <h3>{isAdmin ? 'Most opened materials' : 'Your most opened courses'}</h3>
+          {topItems.length === 0 ? (
+            <p className="dashboard-empty-copy">{isAdmin ? 'Open a learning resource to start building your activity trend.' : 'Open a course to see it in your activity list.'}</p>
+          ) : (
+            <ol>
+              {topItems.map((material) => (
+                <li key={material.title}>
+                  <div className="dashboard-learning-material-label">
+                    <span>{material.title}</span>
+                    <strong>{material.views}</strong>
+                  </div>
+                  <span className="dashboard-learning-material-track" aria-hidden="true">
+                    <span style={{ width: `${material.views * 100 / topViews}%` }} />
+                  </span>
+                </li>
+              ))}
+            </ol>
+          )}
+        </div>
       </div>
     </section>
   );
@@ -399,51 +588,154 @@ function StudentDashboard({
   upcomingSessions: StudySession[];
   isModerator: boolean;
 }) {
+  const [courseSort, setCourseSort] = useState('Course code');
+  const [sessionSort, setSessionSort] = useState('Soonest first');
+  const [updateSort, setUpdateSort] = useState('Newest first');
+  const [resourceSort, setResourceSort] = useState('Most opened');
+  const [reportSort, setReportSort] = useState('Pending first');
   const enrolledCourses = data.courses.filter((course) => course.isEnrolled);
+  const sortedCourses = [...enrolledCourses].sort((left, right) =>
+    courseSort === 'Course title' ? left.title.localeCompare(right.title) : left.code.localeCompare(right.code));
+  const sortedSessions = [...upcomingSessions].sort((left, right) => {
+    const direction = sessionSort === 'Soonest first' ? 1 : -1;
+    return direction * (new Date(left.startsAt || 0).getTime() - new Date(right.startsAt || 0).getTime());
+  });
+  const recentNotifications = [...data.notifications]
+    .sort((left, right) => {
+      const direction = updateSort === 'Newest first' ? -1 : 1;
+      return direction * (new Date(left.created_at).getTime() - new Date(right.created_at).getTime());
+    })
+    .slice(0, 3);
+  const sortedReports = [...(data.reports || [])].sort((left, right) => {
+    if (reportSort === 'Pending first' && left.status !== right.status) {
+      return left.status === 'pending' ? -1 : 1;
+    }
+    const direction = reportSort === 'Oldest first' ? 1 : -1;
+    return direction * (new Date(left.created_at).getTime() - new Date(right.created_at).getTime());
+  });
+  const sortedResources = [...data.resources].sort((left, right) => {
+    const direction = resourceSort === 'Most opened' ? -1 : 1;
+    return direction * (left.downloads - right.downloads);
+  });
+  const joinedGroups = data.groups.filter((group) => group.isMember);
+  const joinedSessions = data.sessions.filter((session) => session.isEnrolled);
+  const summaryStats = [
+    { label: 'Materials covered', detail: 'Distinct resources you opened', value: data.learningAnalytics.uniqueMaterials, href: '/learning?view=resources' },
+    { label: 'Study groups joined', detail: 'Groups you belong to', value: joinedGroups.length, href: '/groups' },
+    { label: 'Sessions joined', detail: 'Past and upcoming sessions', value: joinedSessions.length, href: '/sessions' },
+  ];
 
   return (
     <>
       {isModerator ? (
-        <section className="detail-panel">
-          <div className="section-header">
-            <h2>Moderation workload</h2>
-            <Link to="/admin/reports" className="view-all-link">Open report queue</Link>
+        <details className="detail-panel dashboard-accordion">
+          <summary>
+            <span className="dashboard-accordion-heading">
+              <strong>Moderation workload</strong>
+              <small>{data.reports?.filter((report) => report.status === 'pending').length || 0} reports await review</small>
+            </span>
+            <span className="dashboard-heading-actions">
+              <DashboardSortPicker label="Report order" value={reportSort} options={['Pending first', 'Newest first', 'Oldest first']} onChange={setReportSort} />
+              <span className="panel-pill">Moderator tools</span>
+            </span>
+          </summary>
+          <div className="dashboard-accordion-content">
+            <p>Review reports assigned to the moderation team and record a decision in the report queue.</p>
+            {sortedReports.length ? (
+              <div className="dashboard-record-list dashboard-horizontal-records">
+                {sortedReports.slice(0, 4).map((report) => (
+                  <Link key={report.id} to="/admin/reports" className="dashboard-record-row">
+                    <span><strong>{report.content_title || 'Reported content'}</strong><small>{report.reason} · {report.status}</small></span>
+                    <span className="dashboard-record-meta">{new Date(report.created_at).toLocaleDateString()}</span>
+                  </Link>
+                ))}
+              </div>
+            ) : null}
+            <Link to="/admin/reports" className="button button-secondary button-sm">Open report queue</Link>
           </div>
-          <p>{data.reports?.filter((report) => report.status === 'pending').length || 0} reports currently await review.</p>
-        </section>
+        </details>
       ) : null}
 
-      <div className="dashboard-layout dashboard-student-layout">
-        <section className="detail-panel">
+      <section className="study-dashboard-hero" aria-labelledby="study-dashboard-heading">
+        <div className="study-dashboard-copy">
+          <p className="study-dashboard-kicker">YOUR STUDY SPACE</p>
+          <h2 id="study-dashboard-heading">Welcome back, {data.profile.user.name || 'Student'}</h2>
+          <p>Pick up where you left off, find your next study session, or explore a new course.</p>
+          <div className="study-dashboard-actions">
+            <Link to={enrolledCourses[0] ? `/courses/${enrolledCourses[0].id}` : '/courses'} className="study-dashboard-primary-action">
+              {enrolledCourses.length ? 'Continue learning' : 'Browse courses'}
+            </Link>
+            <Link to="/ask-ai" className="study-dashboard-secondary-action">Ask StudyLink AI</Link>
+          </div>
+        </div>
+        <div className="study-dashboard-health">
+          <span className={`dashboard-status-pill ${data.health.status === 'ok' ? 'dashboard-status-ok' : 'dashboard-status-limited'}`}>
+            {data.health.status === 'ok' ? 'StudyLink is online' : 'Some services need attention'}
+          </span>
+          <span>{data.profile.user.university || 'Your academic community'}</span>
+        </div>
+      </section>
+
+      <section className="study-dashboard-stats" aria-label="Your study summary">
+        {summaryStats.map((stat) => (
+          <Link key={stat.label} to={stat.href} className="study-dashboard-stat">
+            <span className="study-dashboard-stat-value">{stat.value}</span>
+            <strong>{stat.label}</strong>
+            <small>{stat.detail}</small>
+          </Link>
+        ))}
+      </section>
+
+      <section className="detail-panel study-dashboard-courses">
+        <div>
           <div className="section-header">
             <h2>My courses</h2>
-            <Link to="/courses" className="view-all-link">Browse courses</Link>
+            <div className="dashboard-heading-actions">
+              <DashboardSortPicker label="Course code" value={courseSort} options={['Course code', 'Course title']} onChange={setCourseSort} />
+              <Link to="/courses" className="view-all-link">See all courses</Link>
+            </div>
           </div>
           {enrolledCourses.length === 0 ? (
-            <div className="dashboard-empty-copy">
+            <div className="dashboard-empty-copy study-dashboard-empty">
               <p>You are not enrolled in a course yet.</p>
               <Link to="/courses" className="button button-primary button-sm">Browse courses</Link>
             </div>
           ) : (
-            <div className="dashboard-record-list">
-              {enrolledCourses.map((course) => (
-                <Link key={course.id} to={`/courses/${course.id}`} className="dashboard-record-row">
-                  <span><strong>{course.code}</strong><small>{course.title}</small></span>
-                  <span className="dashboard-record-meta">Open course hub →</span>
+            <div className="study-dashboard-course-list">
+              {sortedCourses.slice(0, 3).map((course) => (
+                <Link key={course.id} to={`/courses/${course.id}`} className="study-dashboard-course-card">
+                  <span className="study-dashboard-course-category">{course.category || 'Course'}</span>
+                  <strong>{course.code}</strong>
+                  <span>{course.title}</span>
+                  <span className="study-dashboard-course-link">Open course hub <span aria-hidden="true">→</span></span>
                 </Link>
               ))}
             </div>
           )}
-        </section>
+        </div>
+      </section>
 
+      <details className="detail-panel dashboard-accordion">
+        <summary>
+          <span className="dashboard-accordion-heading">
+            <strong>Schedule and updates</strong>
+            <small>{upcomingSessions.length} upcoming sessions · {recentNotifications.length} recent updates</small>
+          </span>
+          <span className="panel-pill">Study activity</span>
+        </summary>
+        <div className="dashboard-accordion-content">
+      <div className="dashboard-layout dashboard-student-layout">
         <section className="detail-panel">
           <div className="section-header">
             <h2>My upcoming sessions</h2>
-            <Link to="/sessions" className="view-all-link">Open calendar</Link>
+            <div className="dashboard-heading-actions">
+              <DashboardSortPicker label="Session time" value={sessionSort} options={['Soonest first', 'Latest first']} onChange={setSessionSort} />
+              <Link to="/sessions" className="view-all-link">Open calendar</Link>
+            </div>
           </div>
-          {upcomingSessions.length === 0 ? <p className="dashboard-empty-copy">No future sessions you have joined. Check your groups to find the next study session.</p> : (
-            <div className="dashboard-record-list">
-              {upcomingSessions.slice(0, 5).map((session) => (
+          {sortedSessions.length === 0 ? <p className="dashboard-empty-copy">No future sessions you have joined. Check your groups to find the next study session.</p> : (
+            <div className="dashboard-record-list dashboard-horizontal-records">
+              {sortedSessions.slice(0, 3).map((session) => (
                 <div key={session.id} className="dashboard-record-row dashboard-record-static">
                   <span><strong>{session.title}</strong><small>{session.group} · {session.courseCode || 'Study group'}</small></span>
                   <span className="dashboard-record-meta">{session.startsAt ? new Date(session.startsAt).toLocaleString() : 'Time not set'}<br />{session.location || 'Location to be confirmed'}</span>
@@ -452,9 +744,87 @@ function StudentDashboard({
             </div>
           )}
         </section>
-      </div>
 
+        <section className="detail-panel">
+          <div className="section-header">
+            <h2>Recent updates</h2>
+            <div className="dashboard-heading-actions">
+              <DashboardSortPicker label="Update time" value={updateSort} options={['Newest first', 'Oldest first']} onChange={setUpdateSort} />
+              <Link to="/messages" className="view-all-link">View notifications</Link>
+            </div>
+          </div>
+          {recentNotifications.length === 0 ? <p className="dashboard-empty-copy">You are all caught up. New group and session updates will appear here.</p> : (
+            <div className="dashboard-record-list dashboard-horizontal-records">
+              {recentNotifications.map((notification) => (
+                <Link key={notification.id} to="/messages" className="dashboard-record-row">
+                  <span><strong>{notification.title}</strong><small>{notification.message}</small></span>
+                  <span className="dashboard-record-meta">{new Date(notification.created_at).toLocaleDateString()}</span>
+                </Link>
+              ))}
+            </div>
+          )}
+        </section>
+      </div>
+        </div>
+      </details>
+
+      <details className="detail-panel dashboard-accordion dashboard-resource-accordion">
+        <summary>
+          <span className="dashboard-accordion-heading">
+            <span role="heading" aria-level={2}>Recently shared resources</span>
+            <small>{data.resources.length} shared resource{data.resources.length === 1 ? '' : 's'}</small>
+          </span>
+          <span className="panel-pill">Learning materials</span>
+        </summary>
+        <div className="dashboard-accordion-content">
+        <Link to="/learning?view=resources" className="view-all-link">Explore resources</Link>
+        <DashboardSortPicker label="Resource order" value={resourceSort} options={['Most opened', 'Title']} onChange={setResourceSort} />
+        {sortedResources.length === 0 ? <p className="dashboard-empty-copy">Shared study materials from your courses will show up here.</p> : (
+          <div className="dashboard-record-list dashboard-horizontal-records">
+            {sortedResources.slice(0, 3).map((resource) => (
+              <Link key={resource.id} to={`/resources/${resource.id}`} className="dashboard-record-row">
+                <span><strong>{resource.title}</strong><small>{resource.courseCode || 'Study resource'} · {resource.type}</small></span>
+                <span className="dashboard-record-meta">{resource.sourceNote || 'View resource'}</span>
+              </Link>
+            ))}
+          </div>
+        )}
+        </div>
+      </details>
     </>
+  );
+}
+
+function SupervisorReviewSummary() {
+  const requirements = [...functionalRequirements, ...nonFunctionalRequirements];
+  const implemented = requirements.filter((requirement) =>
+    requirement.status.startsWith('Implemented') && !requirement.status.includes('Partially'),
+  ).length;
+  const needsReview = requirements.length - implemented;
+
+  return (
+    <section className="supervisor-review-summary" aria-labelledby="supervisor-review-heading">
+      <div>
+        <p className="workspace-eyebrow">SUPERVISOR CHECK-IN</p>
+        <h2 id="supervisor-review-heading">Project review snapshot</h2>
+        <p>Use the requirement and evidence list below to review what is implemented and what still needs validation.</p>
+      </div>
+      <div className="supervisor-review-counts" aria-label={`${implemented} implementation statuses and ${needsReview} remaining or caveated statuses`}>
+        <span><strong>{implemented}</strong><small>marked implemented</small></span>
+        <span><strong>{needsReview}</strong><small>partial or still open</small></span>
+      </div>
+      <button
+        type="button"
+        className="button button-secondary button-sm"
+        onClick={() => {
+          const checklist = document.getElementById('dashboard-requirements');
+          if (checklist instanceof HTMLDetailsElement) checklist.open = true;
+          checklist?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+        }}
+      >
+        Open review checklist
+      </button>
+    </section>
   );
 }
 
@@ -467,20 +837,50 @@ function AdminDashboard({
   upcomingSessions: StudySession[];
   pendingReports: ContentReport[];
 }) {
+  const [reportSort, setReportSort] = useState('Newest first');
+  const [sessionSort, setSessionSort] = useState('Soonest first');
+  const [auditSort, setAuditSort] = useState('Newest first');
+  const [userSort, setUserSort] = useState('Name');
   const recentAudit = data.auditEvents || [];
   const users = data.users || [];
+  const sortedReports = [...pendingReports].sort((left, right) => {
+    const direction = reportSort === 'Newest first' ? -1 : 1;
+    return direction * (new Date(left.created_at).getTime() - new Date(right.created_at).getTime());
+  });
+  const sortedSessions = [...upcomingSessions].sort((left, right) => {
+    const direction = sessionSort === 'Soonest first' ? 1 : -1;
+    return direction * (new Date(left.startsAt || 0).getTime() - new Date(right.startsAt || 0).getTime());
+  });
+  const sortedAudit = [...recentAudit].sort((left, right) => {
+    const direction = auditSort === 'Newest first' ? -1 : 1;
+    return direction * (new Date(left.created_at).getTime() - new Date(right.created_at).getTime());
+  });
+  const sortedUsers = [...users].sort((left, right) =>
+    userSort === 'Role' ? left.role.localeCompare(right.role) : left.full_name.localeCompare(right.full_name));
 
   return (
     <>
+      <details className="detail-panel dashboard-accordion">
+        <summary>
+          <span className="dashboard-accordion-heading">
+            <strong>Moderation and schedule</strong>
+            <small>{pendingReports.length} reports awaiting review · {upcomingSessions.length} upcoming sessions</small>
+          </span>
+          <span className="panel-pill">Operations</span>
+        </summary>
+        <div className="dashboard-accordion-content">
       <div className="dashboard-layout">
         <section className="detail-panel">
           <div className="section-header">
             <h2>Moderation queue</h2>
-            <Link to="/admin/reports" className="view-all-link">Review all reports</Link>
+            <div className="dashboard-heading-actions">
+              <DashboardSortPicker label="Report time" value={reportSort} options={['Newest first', 'Oldest first']} onChange={setReportSort} />
+              <Link to="/admin/reports" className="view-all-link">Review all reports</Link>
+            </div>
           </div>
-          {pendingReports.length === 0 ? <p className="dashboard-empty-copy">No content reports are waiting for review.</p> : (
-            <div className="dashboard-record-list">
-              {pendingReports.slice(0, 5).map((report) => (
+          {sortedReports.length === 0 ? <p className="dashboard-empty-copy">No content reports are waiting for review.</p> : (
+            <div className="dashboard-record-list dashboard-horizontal-records">
+              {sortedReports.slice(0, 3).map((report) => (
                 <Link key={report.id} to="/admin/reports" className="dashboard-record-row">
                   <span><strong>{report.content_title || 'Content report'}</strong><small>{report.content_type} · {report.reason}</small></span>
                   <span className="dashboard-record-meta">{new Date(report.created_at).toLocaleString()}</span>
@@ -493,11 +893,14 @@ function AdminDashboard({
         <section className="detail-panel">
           <div className="section-header">
             <h2>Upcoming academic sessions</h2>
-            <Link to="/sessions" className="view-all-link">View sessions</Link>
+            <div className="dashboard-heading-actions">
+              <DashboardSortPicker label="Session time" value={sessionSort} options={['Soonest first', 'Latest first']} onChange={setSessionSort} />
+              <Link to="/sessions" className="view-all-link">View sessions</Link>
+            </div>
           </div>
-          {upcomingSessions.length === 0 ? <p className="dashboard-empty-copy">There are no upcoming sessions with a future date.</p> : (
-            <div className="dashboard-record-list">
-              {upcomingSessions.slice(0, 5).map((session) => (
+          {sortedSessions.length === 0 ? <p className="dashboard-empty-copy">There are no upcoming sessions with a future date.</p> : (
+            <div className="dashboard-record-list dashboard-horizontal-records">
+              {sortedSessions.slice(0, 3).map((session) => (
                 <div key={session.id} className="dashboard-record-row dashboard-record-static">
                   <span><strong>{session.title}</strong><small>{session.group} · {session.courseCode || 'Study group'}</small></span>
                   <span className="dashboard-record-meta">{new Date(session.startsAt || '').toLocaleString()}<br />{session.enrolledCount} enrolled</span>
@@ -507,16 +910,30 @@ function AdminDashboard({
           )}
         </section>
       </div>
+        </div>
+      </details>
 
+      <details className="detail-panel dashboard-accordion">
+        <summary>
+          <span className="dashboard-accordion-heading">
+            <strong>Audit and account access</strong>
+            <small>{recentAudit.length} recent events · {users.length} accounts</small>
+          </span>
+          <span className="panel-pill">Administration</span>
+        </summary>
+        <div className="dashboard-accordion-content">
       <div className="dashboard-layout">
         <section className="detail-panel">
           <div className="section-header">
             <h2>Recent audit events</h2>
-            <Link to="/admin/users" className="view-all-link">Manage accounts</Link>
+            <div className="dashboard-heading-actions">
+              <DashboardSortPicker label="Audit time" value={auditSort} options={['Newest first', 'Oldest first']} onChange={setAuditSort} />
+              <Link to="/admin/users" className="view-all-link">Manage accounts</Link>
+            </div>
           </div>
-          {recentAudit.length === 0 ? <p className="dashboard-empty-copy">No audit events have been recorded yet.</p> : (
-            <div className="dashboard-record-list">
-              {recentAudit.slice(0, 8).map((event) => (
+          {sortedAudit.length === 0 ? <p className="dashboard-empty-copy">No audit events have been recorded yet.</p> : (
+            <div className="dashboard-record-list dashboard-horizontal-records">
+              {sortedAudit.slice(0, 3).map((event) => (
                 <div key={event.id} className="dashboard-record-row dashboard-record-static">
                   <span>
                     <strong>{event.action.replace(/_/g, ' ')}</strong>
@@ -533,10 +950,13 @@ function AdminDashboard({
         <section className="detail-panel">
           <div className="section-header">
             <h2>User access and account status</h2>
-            <Link to="/admin/users" className="view-all-link">Open user administration</Link>
+            <div className="dashboard-heading-actions">
+              <DashboardSortPicker label="Accounts" value={userSort} options={['Name', 'Role']} onChange={setUserSort} />
+              <Link to="/admin/users" className="view-all-link">Open user administration</Link>
+            </div>
           </div>
-          <div className="dashboard-record-list">
-            {users.slice(0, 8).map((adminUser) => (
+          <div className="dashboard-record-list dashboard-horizontal-records">
+            {sortedUsers.slice(0, 3).map((adminUser) => (
               <div key={`${adminUser.id}-${adminUser.email}`} className="dashboard-record-row dashboard-record-static">
                 <span><strong>{adminUser.full_name}</strong><small>{adminUser.email}</small></span>
                 <span className={`dashboard-status-pill ${adminUser.is_suspended ? 'dashboard-status-limited' : 'dashboard-status-ok'}`}>
@@ -548,8 +968,20 @@ function AdminDashboard({
           </div>
         </section>
       </div>
+        </div>
+      </details>
 
-      <section className="detail-panel">
+      <details className="detail-panel dashboard-accordion">
+        <summary>
+          <span className="dashboard-accordion-heading">
+            <strong>Application and data health</strong>
+            <small>API, database, users, groups, and resources</small>
+          </span>
+          <span className={`dashboard-status-pill ${data.health.status === 'ok' ? 'dashboard-status-ok' : 'dashboard-status-limited'}`}>
+            API {data.health.status}
+          </span>
+        </summary>
+        <div className="dashboard-accordion-content">
         <div className="section-header">
           <div>
             <p className="workspace-eyebrow">Live service checks</p>
@@ -567,7 +999,8 @@ function AdminDashboard({
           <StatusDetail label="Groups and memberships" value={`${data.groups.length} groups · ${data.groups.reduce((total, item) => total + item.members, 0)} memberships`} />
           <StatusDetail label="Resources and recorded opens" value={`${data.resources.length} resources · ${data.resources.reduce((total, item) => total + item.downloads, 0)} opens`} />
         </div>
-      </section>
+        </div>
+      </details>
     </>
   );
 }
@@ -596,7 +1029,7 @@ function RequirementCoverage() {
   const requirementCount = functionalRequirements.length + nonFunctionalRequirements.length;
 
   return (
-    <details className="detail-panel dashboard-requirements">
+    <details id="dashboard-requirements" className="detail-panel dashboard-requirements">
       <summary>
         <span>
           <strong>Report-to-app coverage</strong>
@@ -650,6 +1083,27 @@ function StatusDetail({ label, value }: { label: string; value: string | number 
       <span>{label}</span>
       <strong>{value}</strong>
     </Card>
+  );
+}
+
+function DashboardSortPicker({
+  label,
+  value,
+  options,
+  onChange,
+}: {
+  label: string;
+  value: string;
+  options: string[];
+  onChange: (value: string) => void;
+}) {
+  return (
+    <label className="dashboard-sort-control">
+      <span>Sorted by</span>
+      <select aria-label={`Sorted by ${label}`} value={value} onChange={(event) => onChange(event.target.value)}>
+        {options.map((option) => <option key={option} value={option}>{option}</option>)}
+      </select>
+    </label>
   );
 }
 

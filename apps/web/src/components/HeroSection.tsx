@@ -1,4 +1,5 @@
 import { Link } from 'react-router-dom';
+import DownloadAppLink from './DownloadAppLink';
 
 function HeroSection() {
   return (
@@ -12,13 +13,13 @@ function HeroSection() {
           </h1>
 
           <p className="hero-landing-description">
-            StudyLink is built to keep your university learning organized, help you track deadlines,
-            and turn every course into a structured learning hub.
+            StudyLink keeps your university learning organized with course hubs, study groups,
+            shared resources, and upcoming study sessions.
           </p>
 
           <div className="hero-landing-actions">
             <Link to="/signup" className="button button-primary">Create free account</Link>
-            <Link to="/install" className="button button-secondary button-signin">Download app</Link>
+            <DownloadAppLink className="button button-secondary button-signin" />
             <Link to="/login" className="button button-secondary">Sign in</Link>
           </div>
         </div>

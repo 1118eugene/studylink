@@ -2,6 +2,7 @@ import { useEffect, useState, type FormEvent } from 'react';
 import { useNavigate, Link } from 'react-router-dom';
 import { apiFetch } from '../lib/apiClient';
 import { getStoredUser, setStoredAuth } from '../lib/session';
+import GoogleSignInButton from '../components/GoogleSignInButton';
 type LoginProps = {
   onAuthSuccess: () => void;
   portal?: 'student' | 'admin';
@@ -13,6 +14,7 @@ function Login({ onAuthSuccess, portal = 'student' }: LoginProps) {
   const [error, setError] = useState('');
   const [invalidFields, setInvalidFields] = useState<{ email?: boolean; password?: boolean }>({});
   const navigate = useNavigate();
+  const googleClientId = import.meta.env.VITE_GOOGLE_CLIENT_ID || '';
 
   useEffect(() => {
     const user = getStoredUser();
@@ -62,6 +64,36 @@ function Login({ onAuthSuccess, portal = 'student' }: LoginProps) {
     }
   };
 
+  const handleGoogleCredential = async (credential: string) => {
+    setError('');
+    try {
+      const response = await apiFetch('/api/auth/google', {
+        method: 'POST',
+        body: JSON.stringify({ credential, portal }),
+      });
+      const data = await response.json();
+      if (!response.ok) {
+        setError(data.message || 'Google sign-in failed. Please try again.');
+        return;
+      }
+
+      if (portal === 'admin' && data.user?.role !== 'admin') {
+        setError('This account does not have administrator access. Use student sign-in instead.');
+        return;
+      }
+      if (portal === 'student' && data.user?.role === 'admin') {
+        setError('Administrators must sign in through the administrator portal.');
+        return;
+      }
+
+      setStoredAuth(data.user, data.token);
+      onAuthSuccess();
+      navigate(portal === 'admin' ? '/admin/academic' : '/dashboard');
+    } catch {
+      setError('Unable to connect to the backend.');
+    }
+  };
+
   return (
     <section className="auth-page">
       <div className="auth-container">
@@ -73,6 +105,9 @@ function Login({ onAuthSuccess, portal = 'student' }: LoginProps) {
               ? 'Sign in with an administrator account to manage StudyLink.'
               : 'Sign in to continue to your StudyLink courses and study tools.'}
           </p>
+          {portal === 'admin' ? (
+            <p className="form-help">Google sign-in is available for existing administrator accounts using their verified account email.</p>
+          ) : null}
 
           <form onSubmit={handleSubmit} className="auth-form">
             <div className="form-group">
@@ -112,6 +147,7 @@ function Login({ onAuthSuccess, portal = 'student' }: LoginProps) {
                 required
               />
               <p className="form-help">Use the password you created when you signed up.</p>
+              <Link to="/forgot-password" className="auth-link">Forgot your password?</Link>
             </div>
 
             {error ? <p className="auth-error" role="alert">{error}</p> : null}
@@ -120,6 +156,13 @@ function Login({ onAuthSuccess, portal = 'student' }: LoginProps) {
               {portal === 'admin' ? 'Sign in to administrator portal' : 'Sign in'}
             </button>
           </form>
+
+          <div className="auth-divider" aria-hidden="true"><span>or continue with</span></div>
+          <GoogleSignInButton
+            clientId={googleClientId}
+            text="signin_with"
+            onCredential={handleGoogleCredential}
+          />
 
           {portal === 'admin' ? (
             <p className="auth-footer">

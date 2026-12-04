@@ -210,7 +210,7 @@ function CourseHub() {
                 <option value="mcq">MCQ set</option>
                 <option value="past paper">Past paper</option>
               </select>
-              <label htmlFor="course-resource-url">Resource URL</label>
+              <label htmlFor="course-resource-url">HTTPS resource URL</label>
               <input id="course-resource-url" type="url" placeholder="https://..." value={newUrl} onChange={(e) => setNewUrl(e.target.value)} style={{ width: '100%', padding: 8, marginBottom: 8 }} />
               <label htmlFor="course-resource-source">Source note</label>
               <input id="course-resource-source" value={newSourceNote} onChange={(e) => setNewSourceNote(e.target.value)} style={{ width: '100%', padding: 8, marginBottom: 8 }} />

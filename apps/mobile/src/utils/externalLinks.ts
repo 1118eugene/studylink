@@ -1,14 +1,38 @@
-import { Alert, Linking, Platform } from 'react-native';
+import { Alert, Platform } from 'react-native';
 import * as FileSystem from 'expo-file-system';
 import * as Sharing from 'expo-sharing';
+import * as WebBrowser from 'expo-web-browser';
 import { API_BASE_URL } from '../config';
-import { getApiToken } from '../services/api';
+import { api, getApiToken } from '../services/api';
 
-export async function openSecureResource(url: string) {
+function reserveBrowserWindow(): Window | null {
+  if (Platform.OS !== 'web') return null;
+  const popup = window.open('about:blank', '_blank');
+  if (popup) popup.opener = null;
+  return popup;
+}
+
+export async function openTrackedResource(url: string, resourceId: number) {
+  const popup = reserveBrowserWindow();
+  if (Platform.OS === 'web' && !popup) {
+    Alert.alert('Could not open resource', 'Allow pop-ups to open this resource.');
+    return;
+  }
+
   try {
-    const apiBase = new URL(API_BASE_URL);
-    const parsed = new URL(url, apiBase);
-    const uploadMatch = parsed.origin === apiBase.origin
+    await api.viewResource(resourceId);
+  } catch (error) {
+    Alert.alert('Activity could not be recorded', error instanceof Error ? error.message : 'Please try again later.');
+  }
+  await openSecureResource(url, popup);
+}
+
+export async function openSecureResource(url: string, reservedWindow?: Window | null) {
+  let popup = reservedWindow;
+  try {
+    const apiBase = API_BASE_URL ? new URL(API_BASE_URL) : undefined;
+    const parsed = apiBase ? new URL(url, apiBase) : new URL(url);
+    const uploadMatch = apiBase && parsed.origin === apiBase.origin
       ? /^\/(?:api\/)?uploads\/([A-Za-z0-9][A-Za-z0-9_.-]*)$/.exec(parsed.pathname)
       : null;
 
@@ -17,9 +41,8 @@ export async function openSecureResource(url: string) {
       if (!token) throw new Error('Sign in to open this StudyLink upload.');
       const downloadUrl = `${API_BASE_URL}/api/uploads/${encodeURIComponent(uploadMatch[1])}`;
       const headers = { Authorization: `Bearer ${token}` };
-      const popup = Platform.OS === 'web' ? window.open('about:blank', '_blank') : null;
+      if (Platform.OS === 'web' && popup === undefined) popup = reserveBrowserWindow();
       if (Platform.OS === 'web' && !popup) throw new Error('Allow pop-ups to open this StudyLink upload.');
-      if (popup) popup.opener = null;
 
       try {
         if (Platform.OS === 'web') {
@@ -49,11 +72,14 @@ export async function openSecureResource(url: string) {
 
     if (parsed.protocol !== 'https:') throw new Error('Only secure web links are supported.');
     if (Platform.OS === 'web') {
-      window.open(parsed.toString(), '_blank', 'noopener,noreferrer');
+      if (popup === undefined) popup = reserveBrowserWindow();
+      if (!popup) throw new Error('Allow pop-ups to open this resource.');
+      popup.location.replace(parsed.toString());
     } else {
-      void Linking.openURL(parsed.toString()).catch(() => Alert.alert('Could not open resource', 'This resource link is unavailable.'));
+      await WebBrowser.openBrowserAsync(parsed.toString());
     }
   } catch (error) {
+    popup?.close();
     Alert.alert('Could not open resource', error instanceof Error ? error.message : 'This resource does not contain a valid secure web link.');
   }
 }

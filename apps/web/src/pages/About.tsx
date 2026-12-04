@@ -4,14 +4,15 @@ function About() {
       <div className="section-grid about-grid">
         <div>
           <p className="eyebrow">About StudyLink</p>
-          <h2>Modern student networking, coordinated study planning, and shared academic success.</h2>
+          <h2>A shared workspace for course learning, study groups, and academic collaboration.</h2>
           <p>
-            StudyLink is a mobile-first coordination platform built to help university students connect with study partners,
-            organize group sessions, and expand academic networks across campus.
+            StudyLink brings course hubs, study group discovery, session scheduling, and shared learning resources into
+            one mobile-first workspace. Students can find classmates, coordinate their study plans, and access
+            course-focused guidance.
           </p>
           <p>
-            This React-driven system is designed to scale with new features: live study group discovery, event scheduling,
-            collaboration spaces, and support for diverse academic communities.
+            A personal dashboard brings enrolled courses, upcoming sessions, recent updates, learning materials, and
+            study activity together so students can pick up where they left off.
           </p>
         </div>
         <div className="image-card">

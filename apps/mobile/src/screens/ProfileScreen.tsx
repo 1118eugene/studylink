@@ -1,19 +1,21 @@
 import { useCallback, useState } from 'react';
 import { Pressable, ScrollView, Switch, Text, TextInput, View } from 'react-native';
-import { useFocusEffect } from '@react-navigation/native';
+import { useFocusEffect, useNavigation } from '@react-navigation/native';
 import { useAuth } from '../context/AuthContext';
 import { api } from '../services/api';
 import type { Resource } from '../types/api';
 import type { AppNotification } from '../types/api';
+import type { MainNavigation } from '../navigation/types';
 import { confirmAction, platformAlert as Alert } from '../utils/dialogs';
 import { useMobileTheme } from '../theme';
-import { openSecureResource } from '../utils/externalLinks';
+import { openTrackedResource } from '../utils/externalLinks';
 import * as FileSystem from 'expo-file-system';
 import * as Sharing from 'expo-sharing';
 
 export function ProfileScreen() {
   const { colors, styles, theme, toggleTheme } = useMobileTheme();
   const { user, signOut } = useAuth();
+  const navigation = useNavigation<MainNavigation>();
   const [bio, setBio] = useState('');
   const [major, setMajor] = useState('');
   const [yearOfStudy, setYearOfStudy] = useState('');
@@ -84,7 +86,7 @@ export function ProfileScreen() {
     }
   }
   return (
-    <ScrollView style={styles.screen} contentContainerStyle={styles.content}>
+    <ScrollView style={styles.screen} contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
       <Text style={styles.title}>Profile</Text>
       <Text style={[styles.subtitle, { marginTop: 8, marginBottom: 22 }]}>{user?.name} · {user?.email}</Text>
       {error && <View style={styles.card}><Text style={{ color: colors.danger, textAlign: 'center', marginBottom: 12 }}>{error}</Text><Pressable style={styles.secondaryButton} onPress={load}><Text style={styles.secondaryButtonText}>Try again</Text></Pressable></View>}
@@ -147,11 +149,24 @@ export function ProfileScreen() {
       <Text style={[styles.cardTitle, { marginTop: 22 }]}>My library ({libraryCount})</Text>
       {library.length
         ? library.map((resource) => (
-          <Pressable style={styles.card} key={resource.id} onPress={() => openSecureResource(resource.url)}>
-            <Text style={styles.cardTitle}>{resource.title}</Text>
-            <Text style={styles.subtitle}>{resource.type}</Text>
-            <Text style={{ color: colors.blue, fontWeight: '600', marginTop: 8 }}>Open resource</Text>
-          </Pressable>
+          <View style={styles.card} key={resource.id}>
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel={`View details for ${resource.title}`}
+              onPress={() => navigation.navigate('ResourceDetail', { id: resource.id })}
+              style={{ minHeight: 44 }}
+            >
+              <Text style={styles.cardTitle}>{resource.title}</Text>
+              <Text style={styles.subtitle}>{resource.type}</Text>
+            </Pressable>
+            <Pressable
+              accessibilityRole="button"
+              onPress={() => openTrackedResource(resource.url, resource.id)}
+              style={[styles.secondaryButton, { marginTop: 10 }]}
+            >
+              <Text style={styles.secondaryButtonText}>Open resource</Text>
+            </Pressable>
+          </View>
         ))
         : <Text style={[styles.subtitle, { marginBottom: 20 }]}>Your saved resources will appear here.</Text>}
       <View style={styles.card}>

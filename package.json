@@ -18,6 +18,9 @@
     "dev:web": "npm run dev --workspace @studylink/web",
     "dev:mobile": "npm run start --workspace @studylink/mobile",
     "dev:mobile:web": "npm run web --workspace @studylink/mobile",
+    "dev:mobile:all": "concurrently --kill-others --names \"API,MOBILE\" \"npm run dev:api\" \"npm run dev:mobile:web\"",
+    "dev:mobile:native": "concurrently --kill-others --names \"API,MOBILE\" \"npm run dev:api\" \"npm run dev:mobile\"",
+    "present:pwa": "concurrently --kill-others --names \"API,PWA\" \"npm run dev:api\" \"npm run build:web && npm run preview --workspace @studylink/web -- --host localhost --port 4173 --strictPort\"",
     "dev:api": "node --env-file-if-exists=.env.local apps/api/backend/server.js",
     "build": "npm run build:web",
     "build:web": "npm run build --workspace @studylink/web",
@@ -35,6 +38,7 @@
   "devDependencies": {
     "@playwright/test": "^1.64.0",
     "concurrently": "^9.0.1",
-    "playwright": "^1.64.0"
+    "playwright": "^1.64.0",
+    "react-native": "0.79.6"
   }
 }

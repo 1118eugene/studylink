@@ -5,8 +5,11 @@ import Header from './components/Header';
 import ThemeToggle from './components/ThemeToggle';
 import Login from './pages/Login';
 import SignUp from './pages/SignUp';
+import ForgotPassword from './pages/ForgotPassword';
+import ResetPassword from './pages/ResetPassword';
 import Home from './pages/Home';
 import Dashboard from './pages/Dashboard';
+import DiscoverClassmates from './pages/DiscoverClassmates';
 import Courses from './pages/Courses';
 import CourseDetail from './pages/CourseDetail';
 import AdminAcademic from './pages/AdminAcademic';
@@ -19,6 +22,9 @@ import Schools from './pages/Schools';
 import Sessions from './pages/Sessions';
 import Profile from './pages/Profile';
 import GroupDetail from './pages/GroupDetail';
+import GroupChat from './pages/GroupChat';
+import DirectMessages from './pages/DirectMessages';
+import GroupAdminDashboard from './pages/GroupAdminDashboard';
 import Resources from './pages/Resources';
 import Library from './pages/Library';
 import LearningHub from './pages/LearningHub';
@@ -58,7 +64,7 @@ function ProtectedRoute({ children, allowedRoles = ['student', 'moderator'] }: P
   const location = useLocation();
   if (!user) return <Navigate to={location.pathname.startsWith('/admin/') ? '/admin/login' : '/login'} replace />;
   if (!allowedRoles.includes(user.role || 'student')) {
-    return <Navigate to={user.role === 'admin' ? '/admin/academic' : '/dashboard'} replace />;
+    return <Navigate to="/dashboard" replace />;
   }
   return <>{children}</>;
 }
@@ -66,7 +72,9 @@ function ProtectedRoute({ children, allowedRoles = ['student', 'moderator'] }: P
 function getMobilePageTitle(pathname: string) {
   if (pathname.startsWith('/courses/')) return 'Course Hub';
   if (pathname.startsWith('/groups/')) return 'Study Groups';
+  if (pathname.startsWith('/group-admin')) return 'Group administration';
   if (pathname.startsWith('/dashboard')) return 'Dashboard';
+  if (pathname.startsWith('/discover-classmates')) return 'Discover classmates';
   if (pathname.startsWith('/activity')) return 'Activity Stream';
   if (pathname.startsWith('/messages')) return 'Messages';
   if (pathname.startsWith('/schools')) return 'Schools';
@@ -145,19 +153,25 @@ function App() {
   const currentUser = getStoredUser();
   const mobileNavLinks = currentUser?.role === 'admin'
     ? [
-      { label: 'Academic', path: '/admin/academic', icon: '\u2699' },
+      { label: 'Overview', path: '/dashboard', icon: '\u2302' },
+      { label: 'Setup', path: '/admin/academic', icon: '\u2699' },
       { label: 'Users', path: '/admin/users', icon: '\u{1F465}' },
       { label: 'Reports', path: '/admin/reports', icon: '\u2691' },
-      { label: 'Activity', path: '/admin/audit', icon: '\u{1F4DC}' },
     ]
-    : [
-      { label: 'Courses', path: '/courses', icon: '\u{1F4D8}' },
-      { label: 'Messages', path: '/messages', icon: '\u2709' },
-      { label: 'Learning', path: '/learning?view=library', icon: '\u{1F4DA}' },
-      { label: 'Profile', path: '/profile', icon: '\u{1F464}' },
-      ...(currentUser?.role === 'moderator' ? [{ label: 'Reports', path: '/admin/reports', icon: '\u2691' }] : []),
-    ];
-  const authenticatedHome = currentUser?.role === 'admin' ? '/admin/academic' : '/dashboard';
+    : currentUser?.role === 'moderator'
+      ? [
+        { label: 'Home', path: '/dashboard', icon: '\u2302' },
+        { label: 'Groups', path: '/groups', icon: '\u{1F465}' },
+        { label: 'Sessions', path: '/sessions', icon: '\u{1F5D3}' },
+        { label: 'Reports', path: '/admin/reports', icon: '\u2691' },
+      ]
+      : [
+        { label: 'Home', path: '/dashboard', icon: '\u2302' },
+        { label: 'Groups', path: '/groups', icon: '\u{1F465}' },
+        { label: 'Sessions', path: '/sessions', icon: '\u{1F5D3}' },
+        { label: 'Learn', path: '/learning?view=library', icon: '\u{1F4DA}' },
+      ];
+  const authenticatedHome = '/dashboard';
   const showDesktopSidebar = isAuthenticated && !isMobile && isDesktopSidebarVisible;
   const showDesktopTopbar = isAuthenticated && !isMobile && (!isDesktopSidebarVisible || isDesktopSidebarCollapsed);
 
@@ -193,7 +207,7 @@ function App() {
               {currentUser?.name ? currentUser.name.split(' ')[0] : 'Profile'}
             </Link>
           </header>
-          <div className="mobile-auth-nav">
+          <nav className="mobile-auth-nav" aria-label="Primary navigation">
             <div className="mobile-auth-nav-links">
               {mobileNavLinks.map((link) => (
                 <Link
@@ -205,12 +219,12 @@ function App() {
                       ? 'mobile-auth-nav-link active'
                       : 'mobile-auth-nav-link'}
                 >
-                  <span className="mobile-auth-nav-icon">{link.icon}</span>
+                  <span aria-hidden="true" className="mobile-auth-nav-icon">{link.icon}</span>
                   <span className="mobile-auth-nav-label">{link.label}</span>
                 </Link>
               ))}
             </div>
-          </div>
+          </nav>
         </>
       ) : null}
       {isAuthenticated && isMobile ? (
@@ -274,6 +288,8 @@ function App() {
             <Route path="/login" element={isAuthenticated ? <Navigate to={authenticatedHome} replace /> : <Login onAuthSuccess={() => setIsAuthenticated(true)} />} />
             <Route path="/admin/login" element={isAuthenticated ? <Navigate to={authenticatedHome} replace /> : <Login portal="admin" onAuthSuccess={() => setIsAuthenticated(true)} />} />
             <Route path="/signup" element={isAuthenticated ? <Navigate to={authenticatedHome} replace /> : <SignUp onAuthSuccess={() => setIsAuthenticated(true)} />} />
+            <Route path="/forgot-password" element={<ForgotPassword />} />
+            <Route path="/reset-password" element={<ResetPassword />} />
 
             <Route path="/about" element={<About />} />
             <Route path="/contact" element={<Contact />} />
@@ -285,8 +301,9 @@ function App() {
                 : <Navigate to="/" replace />}
             />
 
-            <Route path="/dashboard" element={<ProtectedRoute><Dashboard /></ProtectedRoute>} />
+            <Route path="/dashboard" element={<ProtectedRoute allowedRoles={['admin', 'moderator', 'student']}><Dashboard /></ProtectedRoute>} />
             <Route path="/messages" element={<ProtectedRoute><NotificationCenter /></ProtectedRoute>} />
+            <Route path="/messages/direct/:studentId" element={<ProtectedRoute><DirectMessages /></ProtectedRoute>} />
             <Route
               path="/activity"
               element={<ProtectedRoute><Navigate to={currentUser?.role === 'admin' ? '/admin/audit' : '/messages'} replace /></ProtectedRoute>}
@@ -294,6 +311,7 @@ function App() {
             <Route path="/schools" element={<ProtectedRoute><Schools /></ProtectedRoute>} />
             <Route path="/courses" element={<ProtectedRoute><Courses /></ProtectedRoute>} />
             <Route path="/courses/:id" element={<ProtectedRoute><CourseDetail /></ProtectedRoute>} />
+            <Route path="/discover-classmates" element={<ProtectedRoute><DiscoverClassmates /></ProtectedRoute>} />
             <Route path="/ask-ai" element={<ProtectedRoute><StudyLinkAI /></ProtectedRoute>} />
             <Route path="/admin/academic" element={<ProtectedRoute allowedRoles={['admin']}><AdminAcademic /></ProtectedRoute>} />
             <Route path="/admin/ai-provider" element={<ProtectedRoute allowedRoles={['admin']}><AdminAiProvider /></ProtectedRoute>} />
@@ -302,7 +320,9 @@ function App() {
             <Route path="/admin/reports" element={<ProtectedRoute allowedRoles={['admin', 'moderator']}><ReportQueue /></ProtectedRoute>} />
             <Route path="/groups" element={<ProtectedRoute><StudyGroups /></ProtectedRoute>} />
             <Route path="/groups/new" element={<ProtectedRoute><StudyGroups initialShowForm /></ProtectedRoute>} />
+            <Route path="/groups/:id/chat" element={<ProtectedRoute><GroupChat /></ProtectedRoute>} />
             <Route path="/groups/:id" element={<ProtectedRoute><GroupDetail /></ProtectedRoute>} />
+            <Route path="/group-admin" element={<ProtectedRoute><GroupAdminDashboard /></ProtectedRoute>} />
             <Route path="/sessions" element={<ProtectedRoute><Sessions /></ProtectedRoute>} />
             <Route path="/learning" element={<ProtectedRoute><LearningHub /></ProtectedRoute>} />
             <Route path="/resources" element={<ProtectedRoute><Resources /></ProtectedRoute>} />

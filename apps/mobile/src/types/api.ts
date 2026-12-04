@@ -54,6 +54,8 @@ export type Session = {
   month?: string;
   enrolledCount: number;
   isEnrolled?: boolean;
+  myRsvp?: 'attending' | 'maybe' | 'not_attending' | null;
+  canRsvp?: boolean;
   createdByUserId?: number | null;
   groupOwnerUserId?: number | null;
   agenda: string[];
@@ -74,16 +76,76 @@ export type Resource = {
   courseCode?: string;
 };
 
+export type LearningAnalytics = {
+  periodDays: number;
+  totalViews: number;
+  activeDays: number;
+  uniqueMaterials: number;
+  courseOpens?: number;
+  courseActiveDays?: number;
+  uniqueCourses?: number;
+  groupsJoined?: number;
+  activeLearners?: number;
+  daily: Array<{ date: string; views: number }>;
+  courseDaily?: Array<{ date: string; views: number }>;
+  groupDaily?: Array<{ date: string; joins: number }>;
+  topMaterials: Array<{ title: string; views: number }>;
+  topCourses?: Array<{ title: string; views: number }>;
+};
+
 export type Course = {
   id: number;
   code: string;
   category: string;
   title: string;
   description?: string;
+  school?: string;
+  program?: string;
   image_url?: string;
   level?: string;
   delivery_mode?: string;
   isEnrolled?: boolean;
+  enrolledCount?: number;
+};
+
+export type Classmate = {
+  id: number;
+  name: string;
+  initials?: string;
+  university?: string;
+  major?: string;
+  yearOfStudy?: string;
+  bio?: string;
+  courses: string[];
+  sharedCourses: string[];
+};
+
+export type StudentMessage = {
+  id: number;
+  senderId: number;
+  recipientId?: number;
+  groupId?: number;
+  senderName?: string;
+  body: string;
+  createdAt: string;
+};
+
+export type GroupAdminSummary = {
+  totalGroups: number;
+  totalMembers: number;
+  activeMembers: number;
+  totalMessages: number;
+  upcomingSessions: number;
+};
+
+export type ManagedGroup = {
+  id: number;
+  name: string;
+  courseCode: string;
+  memberCount: number;
+  messageCount: number;
+  activeMembers: number;
+  upcomingSessions: number;
 };
 
 export type AcademicSchool = { id: number; name: string; short_code?: string };
@@ -95,6 +157,7 @@ export type AcademicCourse = {
   code: string;
   title: string;
   description?: string;
+  image_url?: string | null;
   program_name?: string;
   program_code?: string;
   year_number?: number;
@@ -125,3 +188,75 @@ export type AppNotification = {
   created_at: string;
   read_at: string | null;
 };
+
+export type AdminUser = {
+  id: number;
+  full_name: string;
+  email: string;
+  role: 'student' | 'admin' | string;
+  is_suspended: boolean;
+  status: string | null;
+  created_at: string | null;
+};
+
+export type AdminAuditEvent = {
+  id: number | string;
+  actor_user_id: number | null;
+  actor_name: string | null;
+  entity_type: string | null;
+  entity_id: string | null;
+  action: string;
+  module: string | null;
+  description: string | null;
+  ip_address: string | null;
+  created_at: string;
+};
+
+export type AdminContentReport = {
+  id: number;
+  content_type: 'group' | 'resource';
+  content_id: string;
+  content_title: string | null;
+  reason: string;
+  details: string;
+  status: 'pending' | 'dismissed' | 'removed' | 'escalated';
+  decision: string | null;
+  created_at: string;
+  reviewed_at: string | null;
+  reporter_name: string;
+  reporter_email: string;
+};
+
+export type AdminAiProvider = {
+  actor: string;
+  actorType: string;
+  mode: string;
+  connected: boolean;
+  enabled: boolean;
+  configured: boolean;
+  lastSeenAt: string | null;
+  statusCheckedAt: string;
+  responseSource: string;
+  promptPrivacy: string;
+  externalRequestsTracked: boolean;
+  curatedLinks: number;
+  flaggedLinks: number;
+  recentLinks: Array<{
+    courseCode: string;
+    label: string;
+    url: string;
+    type: string;
+    source: string;
+    addedAt?: string;
+    addedBy?: string;
+  }>;
+  recentFlags: Array<{
+    courseCode: string;
+    url: string;
+    reason: string;
+    flaggedAt?: string;
+    flaggedBy?: string;
+  }>;
+};
+
+export type ApiHealth = { status: string; database: string };

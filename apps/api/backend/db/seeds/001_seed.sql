@@ -33,3 +33,8 @@ VALUES
   (3, 'Software Sprint Checklist', 'doc', 'https://example.com/sprint-checklist', 'Team coordination checklist for sprint planning and reviews.', 1),
   (4, 'Business Case Analysis Template', 'doc', 'https://example.com/case-analysis-template', 'Reusable structure for business case presentations and group discussions.', 1)
 ON CONFLICT (id) DO NOTHING;
+
+SELECT setval(pg_get_serial_sequence('users', 'id'), COALESCE(MAX(id), 1), MAX(id) IS NOT NULL) FROM users;
+SELECT setval(pg_get_serial_sequence('study_groups', 'id'), COALESCE(MAX(id), 1), MAX(id) IS NOT NULL) FROM study_groups;
+SELECT setval(pg_get_serial_sequence('sessions', 'id'), COALESCE(MAX(id), 1), MAX(id) IS NOT NULL) FROM sessions;
+SELECT setval(pg_get_serial_sequence('resources', 'id'), COALESCE(MAX(id), 1), MAX(id) IS NOT NULL) FROM resources;

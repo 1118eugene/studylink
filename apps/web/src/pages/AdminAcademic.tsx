@@ -230,7 +230,7 @@ function AdminAcademic() {
             <select id="admin-resource-type" value={resType} onChange={(e) => setResType(e.target.value)} style={{ width: '100%', padding: 8, marginBottom: 8 }}>
               <option value="note">Note</option><option value="pdf">PDF</option><option value="podcast">Podcast</option><option value="mcq">MCQ set</option><option value="past paper">Past paper</option>
             </select>
-            <label htmlFor="admin-resource-url">Resource URL</label>
+            <label htmlFor="admin-resource-url">HTTPS resource URL</label>
             <input id="admin-resource-url" type="url" placeholder="https://..." value={resUrl} onChange={(e) => setResUrl(e.target.value)} style={{ width: '100%', padding: 8, marginBottom: 8 }} />
             <label htmlFor="admin-resource-source">Source note</label>
             <input id="admin-resource-source" value={resSourceNote} onChange={(e) => setResSourceNote(e.target.value)} style={{ width: '100%', padding: 8, marginBottom: 8 }} />

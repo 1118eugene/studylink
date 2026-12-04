@@ -52,13 +52,24 @@ export function verifyPassword(password, storedValue) {
   return crypto.timingSafeEqual(storedBuffer, derivedBuffer);
 }
 
-export function createAuthToken(user) {
+export function isStrongPassword(password) {
+  return typeof password === 'string'
+    && password.length >= 12
+    && password.length <= 128
+    && /[a-z]/.test(password)
+    && /[A-Z]/.test(password)
+    && /[0-9]/.test(password)
+    && /[^A-Za-z0-9]/.test(password);
+}
+
+export function createAuthToken(user, authVersion = 0) {
   const issuedAt = Math.floor(Date.now() / 1000);
   const payload = {
     sub: String(user.id),
     email: user.email,
     name: user.name,
     role: user.role,
+    authVersion: Number(authVersion) || 0,
     iat: issuedAt,
     exp: issuedAt + TOKEN_LIFETIME_SECONDS,
   };
@@ -122,10 +133,16 @@ export function getBearerToken(authorizationHeader) {
     return '';
   }
 
-  const [scheme, token] = String(authorizationHeader).split(' ');
-  if (scheme !== 'Bearer' || !token) {
+  const header = String(authorizationHeader).trim();
+  if (!header) {
     return '';
   }
 
-  return token;
+  const parts = header.split(/\s+/);
+  const [scheme, ...tokenParts] = parts;
+  if (scheme.toLowerCase() !== 'bearer' || tokenParts.length === 0) {
+    return '';
+  }
+
+  return tokenParts.join(' ');
 }

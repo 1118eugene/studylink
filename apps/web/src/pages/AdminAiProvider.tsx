@@ -150,8 +150,9 @@ export default function AdminAiProvider() {
                   <strong>External AI setup required</strong>
                   <p>
                     To enable an external provider, configure <code>AI_ENABLED=true</code>, <code>AI_PROVIDER_URL</code>, and
-                    {' '}<code>AI_PROVIDER_KEY</code> in the API host’s private environment. Never place the provider key in the web app.
-                    Students can still generate clearly labeled local course guidance without sending their prompts externally.
+                    {' '}<code>AI_PROVIDER_KEY</code> in the API host’s private environment. OpenAI-compatible chat endpoints also require
+                    {' '}<code>AI_PROVIDER_MODEL</code>. Never place the provider key in the web app.
+                    No AI answer is generated while the provider is disabled or unconfigured.
                   </p>
                 </div>
               ) : null}

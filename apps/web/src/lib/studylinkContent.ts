@@ -41,17 +41,6 @@ export type CatalogCourse = {
   resources: CatalogResource[];
 };
 
-export type StudyLinkAiResponse = {
-  headline: string;
-  explanation: string;
-  nextSteps: string[];
-  focusAreas: string[];
-  studyTips: string[];
-  recommendedResources: CatalogResource[];
-  peerAdvice: string;
-  externalLinks?: Array<{ label: string; url: string }>;
-};
-
 type CourseSeed = Omit<CatalogCourse, 'resources'> & {
   noteTopics: string[];
   pdfTitles: string[];
@@ -1121,59 +1110,5 @@ export function buildCourseContent(courseLike: { id?: string | number; code?: st
     aiPrompts: catalogCourse?.aiPrompts || [],
     resources,
     hasStarterMaterials: resources.some((resource) => resource.isStarterMaterial),
-  };
-}
-
-export function buildStudyLinkAiResponse(question: string, selectedCourseCode?: string | null): StudyLinkAiResponse {
-  const normalizedQuestion = String(question || '').trim().toLowerCase();
-  const selectedCourse = getCatalogCourseByCode(selectedCourseCode || '');
-  const fallbackCourse = selectedCourse || catalogCourses.find((course) =>
-    normalizedQuestion.includes(course.code.toLowerCase()) || normalizedQuestion.includes(course.title.toLowerCase()),
-  ) || catalogCourses[0];
-
-  const matchedTopics = fallbackCourse.topics.filter((topic) =>
-    normalizedQuestion.split(/\W+/).some((part) => part && topic.toLowerCase().includes(part)),
-  );
-  const focusTopic = matchedTopics[0] || fallbackCourse.topics[0];
-  const recommendedResources = fallbackCourse.resources.filter((resource) =>
-    resource.title.toLowerCase().includes(focusTopic.toLowerCase().split(' ')[0]),
-  ).slice(0, 4);
-
-  const noteFallback = fallbackCourse.resources.filter((resource) => resource.type === 'Note').slice(0, 2);
-  const finalResources = recommendedResources.length > 0 ? recommendedResources : noteFallback;
-
-  const externalLinks = [
-    { label: 'Search PDFs', url: buildPdfSearchUrl(`${fallbackCourse.title} ${focusTopic}`) },
-    { label: 'Search YouTube', url: buildYoutubeSearchUrl(`${fallbackCourse.title} ${focusTopic}`) },
-    { label: 'Search Scholar', url: buildScholarSearchUrl(`${fallbackCourse.title} ${focusTopic}`) },
-    { label: 'Search MCQs', url: buildMcqSearchUrl(`${fallbackCourse.title} ${focusTopic}`) },
-  ];
-
-  return {
-    headline: `${fallbackCourse.code}: ${focusTopic}`,
-    explanation: `StudyLink AI recommends starting with ${focusTopic.toLowerCase()} in ${fallbackCourse.title}. Begin by understanding the concept clearly, then link it to the course outcomes, practical examples, and likely exam questions. Use the steps below to build depth, retain the idea, and apply it to real study tasks.`,
-    nextSteps: [
-      `Define ${focusTopic.toLowerCase()} in your own words and note how it appears in ${fallbackCourse.title}.`,
-      `Compare the concept with one related topic from the course so you can see the difference clearly.`,
-      `Open one note or PDF and outline the main stages, formulas, or definitions it uses.`,
-      `Watch a video or listen to a podcast to reinforce the idea through another learning mode.`,
-      `Try one practice question or MCQ on the topic, then explain the answer aloud.`,
-      'After each pass, write a short summary to lock the learning and identify any weak points to revisit.',
-    ],
-    focusAreas: [
-      `Core definition and why ${focusTopic.toLowerCase()} matters in ${fallbackCourse.title}.`, 
-      `Common mistakes or misconceptions students make with this topic.`, 
-      `How the topic is used in assignments, exams, or practical tasks.`, 
-      `A short example or scenario that makes the idea concrete.`, 
-    ],
-    studyTips: [
-      'Break the topic into small parts and study one part at a time.',
-      'Write a simple explanation as if you were teaching a friend.',
-      'Use notes, video, and practice together to build deeper understanding.',
-      'Review the same idea again after a short break to strengthen recall.',
-    ],
-    recommendedResources: finalResources,
-    peerAdvice: `If this course feels difficult, do not study it alone. Use the notes first, then take the same topic into your StudyLink group discussion for faster understanding.`,
-    externalLinks,
   };
 }

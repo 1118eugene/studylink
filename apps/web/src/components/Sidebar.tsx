@@ -8,6 +8,7 @@ import ThemeToggle from './ThemeToggle';
 const mainNavItems = [
   { label: 'Schools', path: '/schools', icon: '\u{1F3EB}' },
   { label: 'Courses', path: '/courses', icon: '\u{1F4D8}' },
+  { label: 'Discover classmates', path: '/discover-classmates', icon: '\u{1F465}' },
   { label: 'Messages', path: '/messages', icon: '\u2709' },
   { label: 'Learning Hub', path: '/learning?view=library', icon: '\u{1F4DA}' },
   { label: 'StudyLink AI', path: '/ask-ai', icon: '\u2726' },
@@ -31,6 +32,7 @@ function Sidebar({ onNavigate, collapsed: controlledCollapsed, onCollapseChange 
   const isModerator = currentUser?.role === 'moderator';
   const navigationItems = isAdmin
     ? [
+      { label: 'Supervisor Overview', path: '/dashboard', icon: '\u25EB' },
       { label: 'Academic Setup', path: '/admin/academic', icon: '\u2699' },
       { label: 'User Administration', path: '/admin/users', icon: '\u{1F465}' },
       { label: 'AI Service', path: '/admin/ai-provider', icon: '\u2726' },
@@ -50,7 +52,7 @@ function Sidebar({ onNavigate, collapsed: controlledCollapsed, onCollapseChange 
     <aside id="app-navigation" className={collapsed ? 'sidebar sidebar-collapsed' : 'sidebar'}>
       <div className="sidebar-top">
         <div className="sidebar-brand">
-          <Link to={isAdmin ? '/admin/academic' : '/dashboard'} className="logo-brand sidebar-logo-link">
+          <Link to="/dashboard" className="logo-brand sidebar-logo-link">
             <img src={logo} alt="StudyLink logo" className="brand-image sidebar-brand-image" />
             <div className="sidebar-brand-copy">
               <span className="brand-text">StudyLink</span>

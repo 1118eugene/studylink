@@ -26,6 +26,8 @@ export function GroupsScreen() {
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState('');
+  const [groupView, setGroupView] = useState<'all' | 'discover' | 'joined'>('all');
+  const [search, setSearch] = useState('');
   const [showForm, setShowForm] = useState(false);
   const [name, setName] = useState('');
   const [description, setDescription] = useState('');
@@ -65,8 +67,17 @@ export function GroupsScreen() {
     try { await api.createGroup({ name, description, courseCode, meetingType, capacity: capacity || null, joinType }); setName(''); setDescription(''); setCourseCode(''); setCapacity(''); setJoinType('open'); setShowForm(false); await load(); Alert.alert('Group created', 'Your new study group is ready.'); } catch (err) { Alert.alert('Could not create group', err instanceof Error ? err.message : 'Please try again.'); } finally { setSaving(false); }
   }
   async function refresh() { setRefreshing(true); await load(); setRefreshing(false); }
-  return <ScrollView style={styles.screen} contentContainerStyle={styles.content} refreshControl={<RefreshControl refreshing={refreshing} onRefresh={refresh} />}>
-    <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}><View><Text style={styles.title}>Study groups</Text><Text style={[styles.subtitle, { marginTop: 6, marginBottom: 20 }]}>Find peers working toward the same academic goals.</Text></View><Pressable onPress={() => setShowForm((value) => !value)}><Text style={{ color: colors.blue, fontWeight: '800' }}>{showForm ? 'Close' : 'Create'}</Text></Pressable></View>
+  const visibleGroups = groups.filter((group) => {
+    const isOwner = Number(group.ownerUserId) === Number(user?.id);
+    const viewMatch = groupView === 'all'
+      || (groupView === 'joined' && (group.isMember || isOwner))
+      || (groupView === 'discover' && !group.isMember && !isOwner);
+    const searchMatch = !search.trim()
+      || `${group.name} ${group.courseCode} ${group.course} ${group.description}`.toLowerCase().includes(search.trim().toLowerCase());
+    return viewMatch && searchMatch;
+  });
+  return <ScrollView style={styles.screen} contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled" refreshControl={<RefreshControl refreshing={refreshing} onRefresh={refresh} />}>
+    <View style={{ flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'space-between', alignItems: 'flex-start', gap: 8 }}><View style={{ flex: 1, minWidth: 180 }}><Text style={styles.title}>Study groups</Text><Text style={[styles.subtitle, { marginTop: 6, marginBottom: 20 }]}>Find peers working toward the same academic goals.</Text></View><Pressable accessibilityRole="button" style={{ minHeight: 44, minWidth: 56, alignItems: 'center', justifyContent: 'center' }} onPress={() => setShowForm((value) => !value)}><Text style={{ color: colors.blue, fontWeight: '800' }}>{showForm ? 'Close' : 'Create'}</Text></Pressable></View>
     {showForm && <Card>
       <Text style={styles.cardTitle}>Create a study group</Text>
       <Text style={styles.label}>Name</Text><TextInput style={styles.input} value={name} onChangeText={setName} placeholder="e.g. Database revision circle" placeholderTextColor={colors.muted} />
@@ -77,7 +88,33 @@ export function GroupsScreen() {
       <Text style={styles.label}>Join type</Text><View style={{ flexDirection: 'row', gap: 10 }}><Pressable style={styles.secondaryButton} onPress={() => setJoinType('open')}><Text style={styles.secondaryButtonText}>{joinType === 'open' ? '✓ Open' : 'Open'}</Text></Pressable><Pressable style={styles.secondaryButton} onPress={() => setJoinType('closed')}><Text style={styles.secondaryButtonText}>{joinType === 'closed' ? '✓ Closed' : 'Closed'}</Text></Pressable></View>
       <Pressable style={[styles.button, saving && { opacity: 0.6 }]} onPress={create} disabled={saving}><Text style={styles.buttonText}>{saving ? 'Creating...' : 'Create group'}</Text></Pressable>
     </Card>}
-    {loading ? <LoadingState /> : error ? <ErrorState message={error} onRetry={load} /> : groups.length === 0 ? <EmptyState message="No study groups are available yet." /> : groups.map((group) => {
+    <TextInput
+      accessibilityLabel="Search study groups"
+      style={[styles.input, { marginTop: 4 }]}
+      value={search}
+      onChangeText={setSearch}
+      placeholder="Search groups or course codes"
+      placeholderTextColor={colors.muted}
+      returnKeyType="search"
+    />
+    <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginBottom: 14 }}>
+      {([
+        ['all', 'All groups'],
+        ['discover', 'Discover'],
+        ['joined', 'Joined'],
+      ] as const).map(([view, label]) => (
+        <Pressable
+          key={view}
+          accessibilityRole="button"
+          accessibilityState={{ selected: groupView === view }}
+          style={[styles.secondaryButton, groupView === view && { backgroundColor: colors.navy }]}
+          onPress={() => setGroupView(view)}
+        >
+          <Text style={[styles.secondaryButtonText, groupView === view && { color: colors.buttonText }]}>{label}</Text>
+        </Pressable>
+      ))}
+    </View>
+    {loading ? <LoadingState /> : error ? <ErrorState message={error} onRetry={load} /> : visibleGroups.length === 0 ? <EmptyState message={search ? 'No groups match your search and filter.' : groupView === 'joined' ? 'You have not joined any groups yet.' : 'No study groups are available yet.'} /> : visibleGroups.map((group) => {
       const isOwner = Number(group.ownerUserId) === Number(user?.id);
       const full = Boolean(group.capacity && group.members >= group.capacity);
       return <Card key={group.id}>
@@ -114,6 +151,7 @@ export function GroupDetailScreen({ route }: { route: { params: { id: number } }
   }
   if (error) return <ScrollView style={styles.screen} contentContainerStyle={styles.content}><ErrorState message={error} onRetry={load} /></ScrollView>;
   if (!group) return <ScrollView style={styles.screen} contentContainerStyle={styles.content}><LoadingState /></ScrollView>;
-  const canManage = Number(group.ownerUserId) === Number(user?.id) || user?.role === 'admin';
-  return <ScrollView style={styles.screen} contentContainerStyle={styles.content}><Text style={styles.title}>{group.name}</Text><Text style={[styles.subtitle, { marginVertical: 10 }]}>{group.description || 'StudyLink collaboration group'}</Text>{editing && <Card><Text style={styles.cardTitle}>Edit group</Text><Text style={styles.label}>Name</Text><TextInput style={styles.input} value={name} onChangeText={setName} /><Text style={styles.label}>Description</Text><TextInput style={styles.input} value={description} onChangeText={setDescription} multiline /><Text style={styles.label}>Course code</Text><TextInput style={styles.input} value={courseCode} onChangeText={setCourseCode} autoCapitalize="characters" /><Text style={styles.label}>Meeting type</Text><TextInput style={styles.input} value={meetingType} onChangeText={setMeetingType} /><Pressable style={styles.button} onPress={saveEdit} disabled={saving}><Text style={styles.buttonText}>{saving ? 'Saving...' : 'Save changes'}</Text></Pressable></Card>}<Card><Text style={styles.cardTitle}>About this group</Text><Text style={styles.subtitle}>{group.courseCode || group.course || 'Academic collaboration'} · {group.meetingType}</Text><Text style={[styles.subtitle, { marginTop: 8 }]}>{group.members} members · {group.sessionCount} sessions</Text>{group.whoCanJoin && <Text style={[styles.subtitle, { marginTop: 10 }]}>Who can join: {group.whoCanJoin}</Text>}{group.communicationChannel && <Text style={[styles.subtitle, { marginTop: 8 }]}>Communication: {group.communicationChannel}</Text>}{group.scheduleNotes && <Text style={[styles.subtitle, { marginTop: 8 }]}>Schedule: {group.scheduleNotes}</Text>}</Card><ListSection title="Join requirements" items={group.joinRequirements} /><ListSection title="Group rules" items={group.groupRules} /><ListSection title="Member benefits" items={group.memberBenefits} /><ListSection title="New member steps" items={group.newMemberSteps} /><Text style={styles.cardTitle}>Sessions</Text>{group.sessions?.length ? group.sessions.map((session) => <Card key={session.id} onPress={() => navigation.navigate('SessionDetail', { id: session.id })} accessibilityLabel={`Open session ${session.title}`}><Text style={styles.cardTitle}>{session.title}</Text><Text style={styles.subtitle}>{session.startsAt || 'Date to be announced'}</Text></Card>) : <EmptyState message="This group has no sessions yet." />}{canManage && <><Pressable style={[styles.secondaryButton, { marginTop: 8 }]} onPress={beginEdit}><Text style={styles.secondaryButtonText}>Edit group</Text></Pressable><Pressable style={[styles.secondaryButton, { marginTop: 8 }]} onPress={remove}><Text style={{ color: colors.danger, fontWeight: '800' }}>Delete group</Text></Pressable></>}<ReportContentButton contentType="group" contentId={group.id} /></ScrollView>;
+  const isOwner = Number(group.ownerUserId) === Number(user?.id);
+  const canManage = isOwner || user?.role === 'admin';
+  return <ScrollView style={styles.screen} contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled"><Text style={styles.title}>{group.name}</Text><Text style={[styles.subtitle, { marginVertical: 10 }]}>{group.description || 'StudyLink collaboration group'}</Text>{editing && <Card><Text style={styles.cardTitle}>Edit group</Text><Text style={styles.label}>Name</Text><TextInput style={styles.input} value={name} onChangeText={setName} /><Text style={styles.label}>Description</Text><TextInput style={styles.input} value={description} onChangeText={setDescription} multiline /><Text style={styles.label}>Course code</Text><TextInput style={styles.input} value={courseCode} onChangeText={setCourseCode} autoCapitalize="characters" /><Text style={styles.label}>Meeting type</Text><TextInput style={styles.input} value={meetingType} onChangeText={setMeetingType} /><Pressable style={styles.button} onPress={saveEdit} disabled={saving}><Text style={styles.buttonText}>{saving ? 'Saving...' : 'Save changes'}</Text></Pressable></Card>}<Card><Text style={styles.cardTitle}>About this group</Text><Text style={styles.subtitle}>{group.courseCode || group.course || 'Academic collaboration'} · {group.meetingType}</Text><Text style={[styles.subtitle, { marginTop: 8 }]}>{group.members} members · {group.sessionCount} sessions</Text>{group.whoCanJoin && <Text style={[styles.subtitle, { marginTop: 10 }]}>Who can join: {group.whoCanJoin}</Text>}{group.communicationChannel && <Text style={[styles.subtitle, { marginTop: 8 }]}>Communication: {group.communicationChannel}</Text>}{group.scheduleNotes && <Text style={[styles.subtitle, { marginTop: 8 }]}>Schedule: {group.scheduleNotes}</Text>}</Card>{group.isMember || isOwner ? <Pressable style={[styles.button, { marginTop: 8 }]} onPress={() => navigation.navigate('GroupChat', { groupId: group.id, groupName: group.name })}><Text style={styles.buttonText}>Open group chat</Text></Pressable> : null}{isOwner ? <Pressable style={[styles.secondaryButton, { marginTop: 8 }]} onPress={() => navigation.navigate('GroupAdminDashboard')}><Text style={styles.secondaryButtonText}>Group admin dashboard</Text></Pressable> : null}<ListSection title="Join requirements" items={group.joinRequirements} /><ListSection title="Group rules" items={group.groupRules} /><ListSection title="Member benefits" items={group.memberBenefits} /><ListSection title="New member steps" items={group.newMemberSteps} /><Text style={styles.cardTitle}>Sessions</Text>{group.sessions?.length ? group.sessions.map((session) => <Card key={session.id} onPress={() => navigation.navigate('SessionDetail', { id: session.id })} accessibilityLabel={`Open session ${session.title}`}><Text style={styles.cardTitle}>{session.title}</Text><Text style={styles.subtitle}>{session.startsAt || 'Date to be announced'}</Text></Card>) : <EmptyState message="This group has no sessions yet." />}{canManage && <><Pressable style={[styles.secondaryButton, { marginTop: 8 }]} onPress={beginEdit}><Text style={styles.secondaryButtonText}>Edit group</Text></Pressable><Pressable style={[styles.secondaryButton, { marginTop: 8 }]} onPress={remove}><Text style={{ color: colors.danger, fontWeight: '800' }}>Delete group</Text></Pressable></>}<ReportContentButton contentType="group" contentId={group.id} /></ScrollView>;
 }

@@ -6,12 +6,48 @@ import { designTokens } from '@studylink/shared';
 export type ThemeMode = 'system' | 'light' | 'dark';
 export type Theme = 'light' | 'dark';
 
+export const mobileSpacing = {
+  card: 10,
+  gap: 8,
+  section: 12,
+  page: 12,
+} as const;
+
+export const mobileSizes = {
+  cardRadius: 12,
+  headerMaxHeight: 96,
+  headerTitle: 18,
+  headerLineHeight: 24,
+  sectionTitle: 15,
+  sectionLineHeight: 20,
+  body: 13,
+  bodyLineHeight: 17,
+  secondary: 12,
+  secondaryLineHeight: 16,
+  muted: 11,
+  mutedLineHeight: 15,
+  compactRow: 56,
+  touchTarget: 44,
+  compactCardWidth: 188,
+  courseCardWidth: 280,
+  courseThumbnailWidth: 120,
+  courseThumbnailHeight: 80,
+  courseThumbnailRadius: 4,
+  overviewTileMinWidth: 96,
+  mediaHeight: 96,
+  maxFontSizeMultiplier: 1.3,
+} as const;
+
 function createColors(theme: Theme) {
   const dark = theme === 'dark';
   return {
-    navy: dark ? designTokens.color.darkBrand : designTokens.color.brand,
-    blue: dark ? designTokens.color.darkBrand : '#2167A8',
+    navy: dark ? designTokens.color.darkBrand : '#1C2F6B',
+    blue: dark ? '#79B3FF' : '#3366FF',
     teal: dark ? '#65D5CE' : '#1B8A8F',
+    header: dark ? '#102448' : '#1C2F6B',
+    pill: dark ? '#2E73C9' : '#3366FF',
+    pillText: '#FFFFFF',
+    cardMuted: dark ? '#202C3E' : '#E8EDF8',
     ink: dark ? designTokens.color.darkTextPrimary : designTokens.color.textPrimary,
     secondary: dark ? designTokens.color.darkTextSecondary : designTokens.color.textSecondary,
     muted: dark ? designTokens.color.darkTextMuted : designTokens.color.textMuted,
@@ -29,17 +65,93 @@ function createColors(theme: Theme) {
 function createStyles(colors: ReturnType<typeof createColors>) {
   return StyleSheet.create({
     screen: { flex: 1, backgroundColor: colors.background },
-    content: { padding: designTokens.spacing.lg, paddingBottom: designTokens.spacing.xxxl, width: '100%', maxWidth: 760, alignSelf: 'center' },
-    title: { color: colors.ink, fontSize: 28, fontWeight: '700' },
-    subtitle: { color: colors.secondary, fontSize: designTokens.typography.body, lineHeight: 24 },
-    card: { backgroundColor: colors.surface, borderRadius: designTokens.radius.md, borderWidth: 1, borderColor: colors.border, padding: designTokens.spacing.lg, marginBottom: designTokens.spacing.md },
-    cardTitle: { color: colors.ink, fontSize: designTokens.typography.cardTitle, fontWeight: '600', marginBottom: 6 },
-    label: { color: colors.secondary, fontSize: designTokens.typography.overline, fontWeight: '600', letterSpacing: 0.4, marginBottom: 6, textTransform: 'uppercase' },
-    input: { backgroundColor: colors.surface, borderColor: colors.borderControl, borderWidth: 1, borderRadius: designTokens.radius.sm, paddingHorizontal: designTokens.spacing.md, paddingVertical: 10, color: colors.ink, fontSize: 16, marginBottom: designTokens.spacing.md, minHeight: 44 },
-    button: { backgroundColor: colors.navy, borderRadius: designTokens.radius.sm, paddingVertical: 10, paddingHorizontal: designTokens.spacing.md, alignItems: 'center', minHeight: 48, justifyContent: 'center' },
-    buttonText: { color: colors.buttonText, fontSize: 16, fontWeight: '700' },
-    secondaryButton: { backgroundColor: colors.brandSoft, borderColor: colors.borderControl, borderWidth: 1, borderRadius: designTokens.radius.sm, paddingVertical: 10, paddingHorizontal: designTokens.spacing.md, alignItems: 'center', minHeight: 46, justifyContent: 'center' },
-    secondaryButtonText: { color: colors.navy, fontSize: 15, fontWeight: '700' },
+    content: { padding: mobileSpacing.page, paddingBottom: designTokens.spacing.xxxl, width: '100%', maxWidth: 760, alignSelf: 'center' },
+    dashboardSheet: {
+      flex: 1,
+      marginTop: -mobileSpacing.gap,
+      borderTopLeftRadius: 24,
+      borderTopRightRadius: 24,
+      backgroundColor: colors.surface,
+    },
+    dashboardHeader: {
+      backgroundColor: colors.header,
+      borderBottomLeftRadius: 24,
+      borderBottomRightRadius: 24,
+      paddingHorizontal: mobileSpacing.page,
+      paddingTop: mobileSpacing.gap / 2,
+      paddingBottom: mobileSpacing.gap,
+      gap: mobileSpacing.gap / 2,
+    },
+    dashboardHeaderEyebrow: { color: '#C8D9F1', fontSize: mobileSizes.muted, fontWeight: '700', letterSpacing: 0.6 },
+    dashboardHeaderTitle: { color: '#FFFFFF', fontSize: mobileSizes.headerTitle, lineHeight: mobileSizes.headerLineHeight, fontWeight: '800', flexShrink: 1 },
+    dashboardHeaderSubtitle: { color: '#E1EBF7', fontSize: mobileSizes.body, lineHeight: mobileSizes.bodyLineHeight },
+    dashboardPill: {
+      backgroundColor: colors.pill,
+      borderRadius: 999,
+      minHeight: mobileSizes.touchTarget,
+      minWidth: mobileSizes.touchTarget,
+      paddingHorizontal: mobileSpacing.section,
+      alignItems: 'center',
+      justifyContent: 'center',
+    },
+    dashboardCard: {
+      backgroundColor: colors.cardMuted,
+      borderRadius: mobileSizes.cardRadius,
+      borderWidth: 1,
+      borderColor: colors.border,
+      padding: mobileSpacing.card,
+    },
+    compactCard: {
+      backgroundColor: colors.cardMuted,
+      borderRadius: mobileSizes.cardRadius,
+      borderWidth: 1,
+      borderColor: colors.border,
+      padding: mobileSpacing.card,
+    },
+    dashboardSectionHeading: {
+      minHeight: mobileSizes.touchTarget,
+      flexDirection: 'row',
+      alignItems: 'center',
+      justifyContent: 'space-between',
+      gap: mobileSpacing.gap,
+      marginTop: mobileSpacing.section,
+      marginBottom: mobileSpacing.gap,
+    },
+    dashboardSortButton: {
+      minHeight: mobileSizes.touchTarget,
+      paddingVertical: mobileSpacing.gap,
+      paddingHorizontal: mobileSpacing.section,
+      flexShrink: 0,
+    },
+    dashboardMetric: {
+      flex: 1,
+      minWidth: mobileSizes.overviewTileMinWidth,
+      minHeight: mobileSizes.compactRow,
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: mobileSpacing.gap,
+      padding: mobileSpacing.card,
+      backgroundColor: colors.cardMuted,
+      borderRadius: mobileSizes.cardRadius,
+      borderWidth: 1,
+      borderColor: colors.border,
+    },
+    dashboardSeeAll: {
+      minHeight: mobileSizes.touchTarget,
+      justifyContent: 'center',
+      alignSelf: 'flex-start',
+      paddingHorizontal: mobileSpacing.gap,
+    },
+    title: { color: colors.ink, fontSize: mobileSizes.headerTitle, lineHeight: mobileSizes.headerLineHeight, fontWeight: '700' },
+    subtitle: { color: colors.secondary, fontSize: mobileSizes.body, lineHeight: mobileSizes.bodyLineHeight },
+    card: { backgroundColor: colors.cardMuted, borderRadius: mobileSizes.cardRadius, borderWidth: 1, borderColor: colors.border, padding: mobileSpacing.card, marginBottom: mobileSpacing.gap },
+    cardTitle: { color: colors.ink, fontSize: mobileSizes.sectionTitle, lineHeight: mobileSizes.sectionLineHeight, fontWeight: '600', marginBottom: mobileSpacing.gap / 2 },
+    label: { color: colors.secondary, fontSize: mobileSizes.muted, fontWeight: '600', letterSpacing: 0.4, marginBottom: mobileSpacing.gap / 2, textTransform: 'uppercase' },
+    input: { backgroundColor: colors.surface, borderColor: colors.borderControl, borderWidth: 1, borderRadius: mobileSizes.cardRadius, paddingHorizontal: mobileSpacing.gap, paddingVertical: mobileSpacing.gap, color: colors.ink, fontSize: 16, marginBottom: mobileSpacing.gap, minHeight: mobileSizes.touchTarget },
+    button: { backgroundColor: colors.pill, borderRadius: 999, paddingVertical: mobileSpacing.gap, paddingHorizontal: mobileSpacing.section, alignItems: 'center', minHeight: mobileSizes.touchTarget, justifyContent: 'center' },
+    buttonText: { color: colors.buttonText, fontSize: mobileSizes.body, fontWeight: '700' },
+    secondaryButton: { backgroundColor: colors.brandSoft, borderColor: colors.borderControl, borderWidth: 1, borderRadius: 999, paddingVertical: mobileSpacing.gap, paddingHorizontal: mobileSpacing.section, alignItems: 'center', minHeight: mobileSizes.touchTarget, justifyContent: 'center' },
+    secondaryButtonText: { color: colors.navy, fontSize: mobileSizes.body, fontWeight: '700' },
   });
 }
 
@@ -48,6 +160,8 @@ type MobileThemeContextValue = {
   mode: ThemeMode;
   colors: ReturnType<typeof createColors>;
   styles: ReturnType<typeof createStyles>;
+  spacing: typeof mobileSpacing;
+  sizes: typeof mobileSizes;
   toggleTheme: () => void;
 };
 
@@ -102,7 +216,7 @@ export function MobileThemeProvider({ children }: { children: ReactNode }) {
 
   const value = useMemo(() => {
     const colors = createColors(theme);
-    return { theme, mode, colors, styles: createStyles(colors), toggleTheme };
+    return { theme, mode, colors, styles: createStyles(colors), spacing: mobileSpacing, sizes: mobileSizes, toggleTheme };
   }, [theme, mode, toggleTheme]);
 
   return <MobileThemeContext.Provider value={value}>{children}</MobileThemeContext.Provider>;
