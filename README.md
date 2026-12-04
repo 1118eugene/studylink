@@ -18,6 +18,8 @@ StudyLink helps students find course peers, organise study groups and sessions, 
 
 The moderation workflow lets users report content and gives moderators and admins a queue to review reports and take action. Database support for reports and review workflows is in migrations `007_content_reports.sql` and `008_report_workflows.sql`.
 
+Opening a learning resource records a persistent activity event. Student dashboards show personal 30-day material trends; administrator dashboards show aggregated student activity. Events are stored in PostgreSQL for deployments and in the retained local JSON state for development.
+
 The card gallery is available at `/dev/cards` when running the web app in Vite development mode. Its route is omitted from production builds.
 
 ## Local development
@@ -29,9 +31,11 @@ npm ci
 npm run dev
 ```
 
-The development launcher starts the API and web app on available local ports. To start them separately, use `npm run dev:api` and `npm run dev:web`. For the Expo application, use `npm run dev:mobile:web` in a browser or `npm run dev:mobile` for a device or simulator.
+The development launcher starts the API and web app on available local ports. To start them separately, use `npm run dev:api` and `npm run dev:web`. For the Expo browser app, run `npm run dev:mobile:all`; it starts both the API and mobile app, and Ctrl+C stops both. For a native simulator/device, run `npm run dev:mobile:native`. The individual `npm run dev:mobile:web` and `npm run dev:mobile` commands remain available when the API is already running.
 
-The API uses its local JSON adapter when `DATABASE_URL` is not set. The adapter starts with synthetic demonstration courses, groups, sessions, and resources, then writes mutable state to `apps/api/backend/data.local.json` by default. Set `STUDYLINK_DATA_PATH` to choose a different state file. This adapter is for local development and tests, not production or concurrent use.
+For an installable web-app presentation, run `npm run present:pwa` and open `http://localhost:4173`. This builds the production PWA, starts it with the API, and stops both processes with Ctrl+C. In Chrome or Edge, choose the install icon in the address bar or the browser menu's **Install StudyLink** option. On iPhone/iPad, use Safari's **Share → Add to Home Screen**. For installation on another device, deploy the app over HTTPS; localhost installation only applies to the computer running the app.
+
+The API uses its local JSON adapter when `DATABASE_URL` is not set. The adapter starts with synthetic demonstration courses, groups, sessions, and resources, then writes mutable state to `apps/api/backend/data.local.json` by default. This file is retained across local API restarts; set `STUDYLINK_DATA_PATH` to choose a different state file. The JSON adapter is for local development and tests, not production, backups, or concurrent use. For durable multi-user production, configure PostgreSQL and persistent upload storage on the deployed services.
 
 Copy the environment examples for local app configuration as needed:
 
@@ -53,7 +57,7 @@ Create a Supabase PostgreSQL project and use its session-pooler connection strin
 
 Connect the repository to Vercel with the repository root as the project root, `npm run build` as the build command, and `apps/web/dist` as the output directory. Set `VITE_API_URL` to the deployed Node API base URL so browser requests go directly to that service.
 
-Deploy the included `Dockerfile` on a Node host such as Render. It applies database migrations and starts `apps/api/backend/server.js`. Configure the backend environment variables `DATABASE_URL`, `PGSSLMODE`, `AUTH_SECRET`, `CORS_ORIGIN`, `AI_ENABLED`, `AI_PROVIDER_URL`, and `AI_PROVIDER_KEY` on the Node host. Configure only `VITE_API_URL` on Vercel. Set `CORS_ORIGIN` to the deployed Vercel origin.
+Deploy the included `Dockerfile` on a Node host such as Render. It applies database migrations and starts `apps/api/backend/server.js`. Configure the backend environment variables `DATABASE_URL`, `PGSSLMODE`, `AUTH_SECRET`, `CORS_ORIGIN`, `AI_ENABLED`, `AI_PROVIDER_URL`, and `AI_PROVIDER_KEY` on the Node host. Password recovery also needs `RESEND_API_KEY`, `RESET_EMAIL_FROM`, and `FRONTEND_URL` configured on that host. Configure only `VITE_API_URL` on Vercel. Set `CORS_ORIGIN` to the deployed Vercel origin.
 
 Never set database credentials, `AUTH_SECRET`, or the AI provider key in a `VITE_` variable or in the frontend deployment. Keep local environment files out of version control.
 

@@ -42,7 +42,7 @@ Notifications are a **process inside the system**, not an actor.
 - **FR10 Reporting:** any signed-in user can report a group or resource with a reason; report stored with status.
 - **FR11 Moderation:** administrator reviews reports, removes content or dismisses with a recorded decision; administrator can suspend a user.
 - **FR12 Notifications:** notify relevant users when someone joins a group, when a session is created or changed, and when a report decision is made, respecting preferences.
-- **FR13 AI study support (optional):** student picks a course from the AI support catalog and a prompt; show a verification and privacy notice; send no personal data to the provider; replies can be reported; use is logged.
+- **FR13 AI study support (optional):** a signed-in student may submit a free-form academic or general question with optional course context. When enabled and configured, the server sends bounded, privacy-filtered request data to the configured provider, displays privacy and verification notices, allows replies to be reported, and records interaction metadata without prompt or answer text. If unavailable, the question remains in the composer and no answer is generated.
 - **FR14 Audit logging:** record sign-in, moderation actions, role changes and suspensions with timestamp, actor and ip address; never record passwords.
 
 ## 5. Non-functional requirements

@@ -9,7 +9,7 @@ npm install
 npm run dev
 ```
 
-The launcher selects available ports and configures the Vite API proxy. For mobile in a browser, run `npm run dev:mobile:web`; for a phone or simulator, set `EXPO_PUBLIC_API_URL` in `apps/mobile/.env` to the API host reachable from that device and run `npm run dev:mobile`.
+The launcher selects available ports and configures the Vite API proxy. For the Expo browser app, run `npm run dev:mobile:all` to start the API and app together; Ctrl+C stops both. For a native simulator/device, run `npm run dev:mobile:native`. Development defaults use port 4000 (`localhost` for web/iOS Simulator and `10.0.2.2` for the Android emulator). For a physical device, set `EXPO_PUBLIC_API_URL` in `apps/mobile/.env` to the API host reachable from that device.
 
 With no `DATABASE_URL`, the server loads sample catalogue content and keeps changes in the local JSON file. Remove or replace that local file only when you intentionally want to reset your demo state.
 

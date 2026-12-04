@@ -1,0 +1,10 @@
+# Defect record
+
+| ID | Defect | Evidence | Resolution | Status |
+|---|---|---|---|---|
+| D-01 | At Android font scale 1.3, Home shortcut actions overlapped the enrolled-courses heading and tab labels were clipped. | Before/after screenshots and UIAutomator evidence in `docs/screenshots/phone-home-react19.png`, `phone-home-font130-fixed.png`, and `layout-audit.md`. | Reworked Home shortcut rows to allow flexible height and reduced tab-label size. Rebuilt and verified at font scale 1.3 with no overlapping or out-of-screen UI nodes. | FIXED |
+| D-02 | StudyLink AI could return locally generated guidance while external AI was disabled, both on the AI page and in the course-detail hub. | Source review and disabled-provider runtime check. | Removed the static course-detail answer; the inline composer now uses the authenticated gateway. The API returns a clear unavailable error; web/mobile retain the question, and only the configured provider can generate an answer. | FIXED; provider-backed response not tested |
+| D-03 | AI endpoint required course context, blocking free-form general questions. | API validation and UI review. | Course selection is optional; the UI has a General question choice and the API represents it without course context. | FIXED; mock-provider tested |
+| D-04 | Creating a session after seeded rows failed because the PostgreSQL `sessions` sequence lagged behind explicit IDs inserted by the seed script. | The physical-device session-create request returned HTTP 500 with a duplicate primary-key error; successful retry after sequence alignment is captured in `docs/layout-audit.md`. | Added sequence synchronization for seeded `users`, `study_groups`, `sessions`, and `resources` IDs in `apps/api/backend/db/seeds/001_seed.sql`; aligned the configured local database sequences. | FIXED; phone retry and `npm run test:api` passed |
+
+React 19 runtime smoke checks previously passed for sign-in, dashboard, one course, one group, and the AI page. See `evaluation-summary.md`; the React dependency check did not include `apps/mobile/package.json` in the unstaged dependency update.
