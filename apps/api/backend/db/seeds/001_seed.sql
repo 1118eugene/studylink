@@ -28,10 +28,11 @@ ON CONFLICT (id) DO NOTHING;
 
 INSERT INTO resources (id, title, resource_type, url, description, created_by_user_id)
 VALUES
-  (1, 'Recursion Notes', 'pdf', '/assets/recursion.pdf', 'Study notes for recursion concepts', 1),
-  (2, 'Binary Trees Slides', 'ppt', '/assets/trees.pptx', 'Slides for tree traversal and heaps', 1),
-  (3, 'Software Sprint Checklist', 'doc', 'https://example.com/sprint-checklist', 'Team coordination checklist for sprint planning and reviews.', 1),
-  (4, 'Business Case Analysis Template', 'doc', 'https://example.com/case-analysis-template', 'Reusable structure for business case presentations and group discussions.', 1)
+  (1, 'Recursion in Computer Science', 'article', 'https://en.wikipedia.org/wiki/Recursion_(computer_science)', 'Overview of recursion in computer science.', 1),
+  (2, 'Binary Search Tree Visualization', 'interactive guide', 'https://www.cs.usfca.edu/~galles/visualization/BST.html', 'Interactive visualization of binary search tree operations.', 1),
+  (3, 'Sprint Planning Guide', 'guide', 'https://www.atlassian.com/agile/scrum/sprint-planning', 'Guide to preparing and running an effective sprint planning session.', 1),
+  (4, 'Business Case Analysis Template', 'template', 'https://www.projectmanager.com/templates/business-case-template', 'Reusable structure for business case presentations and group discussions.', 1),
+  (5, 'Sprint Retrospective Guide', 'guide', 'https://www.atlassian.com/agile/scrum/retrospectives', 'Guide to reflecting on sprint outcomes and identifying improvements.', 1)
 ON CONFLICT (id) DO NOTHING;
 
 SELECT setval(pg_get_serial_sequence('users', 'id'), COALESCE(MAX(id), 1), MAX(id) IS NOT NULL) FROM users;

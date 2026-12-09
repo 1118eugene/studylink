@@ -298,12 +298,26 @@ function toSessionSummary(row) {
   };
 }
 
+const legacySampleResources = new Map([
+  ['/assets/recursion.pdf', {
+    title: 'Recursion in Computer Science',
+    type: 'article',
+    url: 'https://en.wikipedia.org/wiki/Recursion_(computer_science)',
+  }],
+  ['/assets/trees.pptx', {
+    title: 'Binary Search Tree Visualization',
+    type: 'interactive guide',
+    url: 'https://www.cs.usfca.edu/~galles/visualization/BST.html',
+  }],
+]);
+
 function toResourceSummary(row) {
+  const legacySample = legacySampleResources.get(row.url);
   return {
     id: row.id,
-    title: row.title,
-    type: row.resource_type || row.type,
-    url: row.url,
+    title: legacySample?.title || row.title,
+    type: legacySample?.type || row.resource_type || row.type,
+    url: legacySample?.url || row.url,
     description: row.description || '',
     usageNotes: row.usage_notes || '',
     audience: row.audience || '',

@@ -38,16 +38,6 @@ function displayDate(value: string | null) {
   return Number.isNaN(date.getTime()) ? 'Not recorded' : date.toLocaleString();
 }
 
-function emptyLearningAnalytics(): LearningAnalytics {
-  const daily = Array.from({ length: 30 }, (_, index) => {
-    const date = new Date();
-    date.setUTCHours(0, 0, 0, 0);
-    date.setUTCDate(date.getUTCDate() - (29 - index));
-    return { date: date.toISOString().slice(0, 10), views: 0 };
-  });
-  return { periodDays: 30, totalViews: 0, activeDays: 0, uniqueMaterials: 0, activeLearners: 0, daily, topMaterials: [] };
-}
-
 export function AdminConsoleScreen() {
   const { user } = useAuth();
   const { colors, styles, sizes, spacing } = useMobileTheme();
@@ -61,6 +51,7 @@ export function AdminConsoleScreen() {
   const [provider, setProvider] = useState<AdminAiProvider>();
   const [health, setHealth] = useState<ApiHealth>();
   const [learningAnalytics, setLearningAnalytics] = useState<LearningAnalytics>();
+  const [analyticsError, setAnalyticsError] = useState('');
   const [schoolName, setSchoolName] = useState('');
   const [schoolCode, setSchoolCode] = useState('');
   const [programName, setProgramName] = useState('');
@@ -124,13 +115,19 @@ export function AdminConsoleScreen() {
         setProvider(providerResult.provider);
         setHealth(healthResult);
       } else {
+        const analyticsRequest = api.learningAnalytics().then(
+          (analytics) => ({ analytics }),
+          (analyticsLoadError: unknown) => ({
+            error: analyticsLoadError instanceof Error ? analyticsLoadError.message : 'Learning analytics could not be loaded.',
+          }),
+        );
         const [userResult, reportResult, auditResult, providerResult, healthResult, analyticsResult] = await Promise.all([
           api.adminUsers(),
           api.adminReports(),
           api.adminAudit(),
           api.adminAiProvider(),
           api.health(),
-          api.learningAnalytics().catch(() => emptyLearningAnalytics()),
+          analyticsRequest,
         ]);
         setUsers(userResult.users);
         setReports(reportResult.reports);
@@ -138,7 +135,13 @@ export function AdminConsoleScreen() {
         setAuditTotal(auditResult.total);
         setProvider(providerResult.provider);
         setHealth(healthResult);
-        setLearningAnalytics(analyticsResult);
+        if ('analytics' in analyticsResult) {
+          setLearningAnalytics(analyticsResult.analytics);
+          setAnalyticsError('');
+        } else {
+          setLearningAnalytics(undefined);
+          setAnalyticsError(analyticsResult.error);
+        }
       }
     } catch (loadError) {
       setError(loadError instanceof Error ? loadError.message : 'Administrator data could not be loaded.');
@@ -461,6 +464,7 @@ export function AdminConsoleScreen() {
       ) : null}
       {!loading && section === 'overview' ? (
         <>
+          {analyticsError ? <Text accessibilityRole="alert" style={{ color: colors.danger, marginBottom: spacing.gap }}>Learning activity unavailable: {analyticsError}</Text> : null}
           {learningAnalytics ? <LearningActivityChart analytics={learningAnalytics} isAdmin /> : null}
           <View style={[styles.dashboardCard, { marginBottom: spacing.gap }]}>
             <Text accessibilityRole="header" maxFontSizeMultiplier={1.3} style={[styles.cardTitle, { marginBottom: 0 }]}>Workspace health</Text>

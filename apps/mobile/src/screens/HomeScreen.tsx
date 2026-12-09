@@ -1,8 +1,8 @@
-import { useCallback, useState } from 'react';
+import { useCallback, useRef, useState } from 'react';
 import { Modal, Pressable, RefreshControl, ScrollView, Text, View } from 'react-native';
 import { useFocusEffect, useNavigation } from '@react-navigation/native';
 import { api } from '../services/api';
-import type { AdminAuditEvent, AdminContentReport, AdminUser, AppNotification, Course, Group, LearningAnalytics, Resource, Session } from '../types/api';
+import type { AdminAuditEvent, AdminContentReport, AdminUser, ApiHealth, AppNotification, Course, Group, LearningAnalytics, Resource, Session } from '../types/api';
 import { useMobileTheme } from '../theme';
 import { EmptyState, ErrorState, LoadingState } from '../components/ScreenState';
 import { CourseThumbnail } from '../components/CourseThumbnail';
@@ -20,6 +20,7 @@ type DashboardData = {
   users: AdminUser[];
   auditEvents: AdminAuditEvent[];
   learningAnalytics?: LearningAnalytics;
+  health?: ApiHealth;
 };
 type SectionError = {
   courses?: string;
@@ -31,6 +32,7 @@ type SectionError = {
   analytics?: string;
   users?: string;
   audit?: string;
+  health?: string;
 };
 type LoadResult<T> = { data: T } | { error: unknown };
 
@@ -42,20 +44,11 @@ function sectionErrorMessage(error: unknown) {
   return error instanceof Error ? error.message : 'Unable to load this section.';
 }
 
-function emptyLearningAnalytics(): LearningAnalytics {
-  const daily = Array.from({ length: 30 }, (_, index) => {
-    const date = new Date();
-    date.setUTCHours(0, 0, 0, 0);
-    date.setUTCDate(date.getUTCDate() - (29 - index));
-    return { date: date.toISOString().slice(0, 10), views: 0 };
-  });
-  return { periodDays: 30, totalViews: 0, activeDays: 0, uniqueMaterials: 0, daily, topMaterials: [] };
-}
-
 export function HomeScreen() {
   const { colors, styles, sizes, spacing } = useMobileTheme();
   const { user } = useAuth();
   const navigation = useNavigation<MainNavigation>();
+  const dashboardScroll = useRef<ScrollView>(null);
   const [data, setData] = useState<DashboardData>({
     courses: [],
     groups: [],
@@ -79,7 +72,7 @@ export function HomeScreen() {
 
   const load = useCallback(async () => {
     setErrors({});
-    const [coursesResult, groupsResult, sessionsResult, resourcesResult, notificationsResult, reportsResult, analyticsResult, usersResult, auditResult] = await Promise.all([
+    const [coursesResult, groupsResult, sessionsResult, resourcesResult, notificationsResult, reportsResult, analyticsResult, usersResult, auditResult, healthResult] = await Promise.all([
       loadSection(api.courses()),
       loadSection(api.groups()),
       loadSection(api.sessions()),
@@ -89,6 +82,7 @@ export function HomeScreen() {
       loadSection(api.learningAnalytics()),
       loadSection(user?.role === 'admin' ? api.adminUsers() : Promise.resolve({ users: [] })),
       loadSection(user?.role === 'admin' ? api.adminAudit({ limit: 50 }) : Promise.resolve({ events: [], total: 0, limit: 50, offset: 0 })),
+      loadSection(api.health()),
     ]);
     const next: DashboardData = {
       courses: [],
@@ -114,14 +108,13 @@ export function HomeScreen() {
     if ('data' in reportsResult) next.reports = reportsResult.data.reports;
     else nextErrors.moderation = sectionErrorMessage(reportsResult.error);
     if ('data' in analyticsResult) next.learningAnalytics = analyticsResult.data;
-    else {
-      next.learningAnalytics = emptyLearningAnalytics();
-      nextErrors.analytics = sectionErrorMessage(analyticsResult.error);
-    }
+    else nextErrors.analytics = sectionErrorMessage(analyticsResult.error);
     if ('data' in usersResult) next.users = usersResult.data.users;
     else nextErrors.users = sectionErrorMessage(usersResult.error);
     if ('data' in auditResult) next.auditEvents = auditResult.data.events;
     else nextErrors.audit = sectionErrorMessage(auditResult.error);
+    if ('data' in healthResult) next.health = healthResult.data;
+    else nextErrors.health = sectionErrorMessage(healthResult.error);
     setData(next);
     setErrors(nextErrors);
     setLoading(false);
@@ -183,7 +176,7 @@ export function HomeScreen() {
   const joinedSessions = data.sessions.filter((session) => session.isEnrolled);
   const stats: {
     label: string;
-    count: number;
+    count: number | string;
     onPress: () => void;
   }[] = user?.role === 'admin'
     ? [
@@ -198,24 +191,28 @@ export function HomeScreen() {
       { label: 'Pending reports', count: data.reports.filter((report) => report.status === 'pending').length, onPress: () => navigation.navigate('Tabs', { screen: 'Admin' }) },
     ]
     : [
-      { label: 'Materials covered', count: data.learningAnalytics?.uniqueMaterials || 0, onPress: () => navigation.navigate('Tabs', { screen: 'Learn' }) },
+      { label: 'Materials covered', count: data.learningAnalytics ? data.learningAnalytics.uniqueMaterials : '—', onPress: () => navigation.navigate('Tabs', { screen: 'Learn' }) },
       { label: 'Study groups joined', count: joinedGroups.length, onPress: () => navigation.navigate('Tabs', { screen: 'Groups' }) },
       { label: 'Sessions joined', count: joinedSessions.length, onPress: () => navigation.navigate('Tabs', { screen: 'Sessions' }) },
     ];
   const sortedStats = [...stats].sort((a, b) => {
-    if (summarySort === 'Highest first') return b.count - a.count;
+    if (summarySort === 'Highest first') {
+      const countA = typeof a.count === 'number' ? a.count : -1;
+      const countB = typeof b.count === 'number' ? b.count : -1;
+      return countB - countA;
+    }
     if (summarySort === 'Alphabetical') return a.label.localeCompare(b.label);
     return 0;
   });
   const firstName = user?.name.trim().split(/\s+/)[0] || 'Student';
-  const quickActions = [
-    { label: 'Courses', mark: 'C', onPress: () => navigation.navigate('CatalogCourses') },
-    { label: 'Groups', mark: 'G', onPress: () => navigation.navigate('Tabs', { screen: 'Groups' }) },
-    { label: 'Sessions', mark: 'S', onPress: () => navigation.navigate('Tabs', { screen: 'Sessions' }) },
-    ...(user?.role === 'admin' || user?.role === 'moderator'
-      ? [{ label: user.role === 'admin' ? 'Manage' : 'Review', mark: 'R', onPress: () => navigation.navigate('Tabs', { screen: 'Admin' as const }) }]
-      : [{ label: 'Learn', mark: 'L', onPress: () => navigation.navigate('Tabs', { screen: 'Learn' }) }]),
-    { label: 'More', mark: '…', onPress: () => navigation.navigate('More') },
+  const dashboardTabs = [
+    { key: 'overview', label: 'Overview', onPress: () => dashboardScroll.current?.scrollTo({ y: 0, animated: true }) },
+    { key: 'courses', label: 'Courses', onPress: () => navigation.navigate('CatalogCourses') },
+    { key: 'groups', label: 'Study groups', onPress: () => navigation.navigate('Tabs', { screen: 'Groups' }) },
+    { key: 'sessions', label: 'Sessions', onPress: () => navigation.navigate('Tabs', { screen: 'Sessions' }) },
+    user?.role === 'admin' || user?.role === 'moderator'
+      ? { key: 'staff', label: user.role === 'admin' ? 'Admin tools' : 'Review queue', onPress: () => navigation.navigate('Tabs', { screen: 'Admin' }) }
+      : { key: 'learning', label: 'Learning', onPress: () => navigation.navigate('Tabs', { screen: 'Learn' }) },
   ];
 
   if (loading) {
@@ -223,7 +220,9 @@ export function HomeScreen() {
       <View style={styles.screen}>
         <View style={styles.dashboardHeader}>
           <Text maxFontSizeMultiplier={1.3} style={styles.dashboardHeaderEyebrow}>STUDYLINK · {(user?.role || 'student').toUpperCase()}</Text>
-          <Text accessibilityRole="header" maxFontSizeMultiplier={1.3} style={styles.dashboardHeaderTitle}>Dashboard</Text>
+          <Text accessibilityRole="header" maxFontSizeMultiplier={1.3} style={styles.dashboardHeaderTitle}>
+            {user?.role === 'admin' ? 'Admin dashboard' : user?.role === 'moderator' ? 'Moderator dashboard' : 'Student dashboard'}
+          </Text>
         </View>
         <View style={[styles.content, styles.dashboardSheet, { justifyContent: 'center' }]}><LoadingState /></View>
       </View>
@@ -237,7 +236,7 @@ export function HomeScreen() {
           <View style={{ flex: 1, minWidth: 0 }}>
             <Text style={styles.dashboardHeaderEyebrow}>STUDYLINK · {(user?.role || 'student').toUpperCase()}</Text>
             <Text accessibilityRole="header" maxFontSizeMultiplier={1.3} style={styles.dashboardHeaderTitle}>
-              Dashboard
+              {user?.role === 'admin' ? 'Admin dashboard' : user?.role === 'moderator' ? 'Moderator dashboard' : 'Student dashboard'}
             </Text>
             <Text maxFontSizeMultiplier={1.3} style={styles.dashboardHeaderSubtitle}>Good to see you, {firstName}</Text>
           </View>
@@ -274,57 +273,63 @@ export function HomeScreen() {
         </View>
       </View>
       <ScrollView
+        ref={dashboardScroll}
         style={[styles.screen, styles.dashboardSheet]}
         contentContainerStyle={[styles.content, { paddingTop: spacing.section, paddingHorizontal: spacing.page }]}
         refreshControl={<RefreshControl refreshing={refreshing} onRefresh={refresh} />}
       >
-        <View
-          style={{
-            backgroundColor: colors.blue,
-            borderRadius: sizes.cardRadius,
-            padding: spacing.section,
-            flexDirection: 'row',
-            alignItems: 'center',
-            justifyContent: 'space-between',
-            gap: spacing.gap,
-          }}
+        <ScrollView
+          horizontal
+          accessibilityRole="tablist"
+          showsHorizontalScrollIndicator={false}
+          style={{ marginBottom: spacing.gap }}
+          contentContainerStyle={{ flexDirection: 'row', gap: spacing.gap, paddingRight: spacing.gap }}
         >
-          <View style={{ flex: 1, gap: spacing.gap / 2 }}>
-            <Text maxFontSizeMultiplier={1.3} style={{ color: '#E8F0FF', fontSize: sizes.muted, fontWeight: '700', letterSpacing: 0.6 }}>
-              {user?.role === 'admin' ? 'PLATFORM SNAPSHOT' : 'YOUR LEARNING SNAPSHOT'}
-            </Text>
-            <Text maxFontSizeMultiplier={1.3} style={{ color: '#FFFFFF', fontSize: sizes.headerTitle, lineHeight: sizes.headerLineHeight, fontWeight: '800' }}>
-              {user?.role === 'admin' ? `${data.users.length} user accounts` : `${enrolledCourses.length} courses enrolled`}
-            </Text>
-            <Text maxFontSizeMultiplier={1.3} style={{ color: '#E8F0FF', fontSize: sizes.secondary, lineHeight: sizes.secondaryLineHeight }}>
-              {user?.role === 'admin' ? 'Review platform activity and moderation.' : 'Keep your study momentum going.'}
-            </Text>
-          </View>
-          <Pressable
-            accessibilityRole="button"
-            onPress={() => navigation.navigate('CatalogCourses')}
-            style={{
-              minHeight: sizes.touchTarget,
-              justifyContent: 'center',
-              paddingHorizontal: spacing.section,
-              borderRadius: 999,
-              backgroundColor: '#FFFFFF',
-            }}
-          >
-            <Text maxFontSizeMultiplier={1.3} style={{ color: colors.navy, fontSize: sizes.secondary, fontWeight: '700' }}>Browse</Text>
-          </Pressable>
+          {dashboardTabs.map((tab) => (
+            <Pressable
+              key={tab.key}
+              accessibilityRole="tab"
+              accessibilityState={{ selected: tab.key === 'overview' }}
+              onPress={tab.onPress}
+              style={{
+                flexShrink: 0,
+                minHeight: sizes.touchTarget,
+                justifyContent: 'center',
+                borderColor: tab.key === 'overview' ? colors.navy : colors.border,
+                borderRadius: 20,
+                borderWidth: 1,
+                paddingHorizontal: spacing.section,
+                paddingVertical: spacing.gap,
+                backgroundColor: tab.key === 'overview' ? colors.surface : colors.background,
+              }}
+            >
+              <Text maxFontSizeMultiplier={1.3} style={{ color: colors.ink, fontWeight: '700' }}>{tab.label}</Text>
+            </Pressable>
+          ))}
+        </ScrollView>
+        <DashboardSectionHeading
+          title={user?.role === 'admin' ? 'Operations snapshot' : 'Learning snapshot'}
+          sortValue={summarySort}
+          sortOptions={['Default', 'Highest first', 'Alphabetical']}
+          onSortChange={setSummarySort}
+          colors={colors}
+          styles={styles}
+        />
+        {data.learningAnalytics ? (
+          <LearningActivityChart analytics={data.learningAnalytics} isAdmin={user?.role === 'admin'} />
+        ) : null}
+        {errors.analytics ? <ErrorState message={`Learning activity unavailable: ${errors.analytics}`} onRetry={load} /> : null}
+        <View style={[styles.dashboardCard, { marginBottom: spacing.gap }]}>
+          <Text accessibilityRole="header" maxFontSizeMultiplier={1.3} style={[styles.cardTitle, { marginBottom: 0 }]}>Workspace health</Text>
+          <Text maxFontSizeMultiplier={1.3} style={styles.subtitle}>
+            API {data.health?.status || 'Unavailable'} · Database {data.health?.database || 'Unavailable'}
+          </Text>
+          {errors.health ? <Text accessibilityRole="alert" style={{ color: colors.danger }}>{errors.health}</Text> : null}
         </View>
-        <View style={{ marginBottom: spacing.gap }}>
-          <DashboardSectionHeading
-            title="Your overview"
-            sortValue={summarySort}
-            sortOptions={['Default', 'Highest first', 'Alphabetical']}
-            onSortChange={setSummarySort}
-            colors={colors}
-            styles={styles}
-          />
-        </View>
-        <View style={{ flexDirection: 'row', gap: spacing.gap }}>
+        {user?.role === 'admin' && errors.users ? <ErrorState message={`Account totals unavailable: ${errors.users}`} onRetry={load} /> : null}
+        {user?.role === 'admin' && errors.moderation ? <ErrorState message={`Report totals unavailable: ${errors.moderation}`} onRetry={load} /> : null}
+        {user?.role === 'admin' && errors.audit ? <ErrorState message={`Audit totals unavailable: ${errors.audit}`} onRetry={load} /> : null}
+        <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: spacing.gap, marginBottom: spacing.gap }}>
           {sortedStats.map((stat) => (
             <Pressable
               key={stat.label}
@@ -338,34 +343,12 @@ export function HomeScreen() {
             </Pressable>
           ))}
         </View>
-        {user?.role === 'admin' && errors.users ? <ErrorState message={`Account totals unavailable: ${errors.users}`} onRetry={load} /> : null}
-        {user?.role === 'admin' && errors.moderation ? <ErrorState message={`Report totals unavailable: ${errors.moderation}`} onRetry={load} /> : null}
-        {user?.role === 'admin' && errors.audit ? <ErrorState message={`Audit totals unavailable: ${errors.audit}`} onRetry={load} /> : null}
-        {data.learningAnalytics ? (
-          <LearningActivityChart analytics={data.learningAnalytics} isAdmin={user?.role === 'admin'} />
-        ) : null}
-        <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: spacing.gap, marginTop: spacing.section }}>
-          {quickActions.map((action) => (
-          <Pressable
-            key={action.label}
-            accessibilityRole="button"
-            onPress={action.onPress}
-            style={[
-              styles.compactCard,
-              {
-                flexBasis: '30%',
-                flexGrow: 1,
-                minHeight: sizes.compactRow,
-                justifyContent: 'center',
-                alignItems: 'center',
-                gap: spacing.gap / 2,
-              },
-            ]}
-          >
-            <Text maxFontSizeMultiplier={1.3} style={{ color: colors.blue, fontSize: sizes.sectionTitle, fontWeight: '800' }}>{action.mark}</Text>
-            <Text maxFontSizeMultiplier={1.3} style={{ color: colors.ink, fontSize: sizes.secondary, fontWeight: '600', textAlign: 'center' }}>{action.label}</Text>
-          </Pressable>
-          ))}
+        <View style={[styles.dashboardCard, { marginBottom: spacing.section }]}>
+          <Text accessibilityRole="header" maxFontSizeMultiplier={1.3} style={[styles.cardTitle, { marginBottom: 0 }]}>Academic directory</Text>
+          <Text maxFontSizeMultiplier={1.3} style={styles.subtitle}>
+            {data.courses.length} courses · {enrolledCourses.length} enrolled
+          </Text>
+          <SeeAllLink label="Browse courses" onPress={() => navigation.navigate('CatalogCourses')} />
         </View>
 
         {user?.role === 'moderator' ? (

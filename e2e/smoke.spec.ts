@@ -154,9 +154,12 @@ test('student dashboard shows personalized study cards without narrow-screen ove
 
   await page.goto('/dashboard');
   await expect(page.getByRole('heading', { name: 'Welcome back, Test Student' })).toBeVisible();
-  await expect(page.getByRole('heading', { name: 'Your course activity' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Your learning activity' })).toBeVisible();
   await expect(page.locator('.dashboard-learning-chart')).toBeVisible();
   await expect(page.getByText(/Illustrative preview/)).toBeVisible();
+  await expect(page.locator('.dashboard-learning-metrics')).toContainText('0');
+  const studentChartPath = await page.locator('.dashboard-learning-line').getAttribute('d');
+  expect(studentChartPath).toMatch(/^M 42 184(?:\s|$)/);
   await expect(page.locator('.study-dashboard-stats .study-dashboard-stat')).toHaveCount(3);
   await expect(page.locator('.study-dashboard-course-card')).toBeVisible();
   await expect(page.locator('.dashboard-resource-accordion')).not.toHaveAttribute('open', '');
@@ -236,6 +239,9 @@ test('administrator dashboard summarizes review status and opens the evidence ch
   await expect(page.getByRole('heading', { name: 'Student material activity' })).toBeVisible();
   await expect(page.locator('.dashboard-learning-chart')).toBeVisible();
   await expect(page.getByText(/Illustrative preview/)).toBeVisible();
+  await expect(page.locator('.dashboard-learning-metrics')).toContainText('0');
+  const adminChartPath = await page.locator('.dashboard-learning-line').getAttribute('d');
+  expect(adminChartPath).toMatch(/^M 42 184(?:\s|$)/);
   await expect(page.locator('.dashboard-stats-grid .dashboard-stat-detail')).toHaveCount(3);
   await expect(page.getByRole('heading', { name: 'Project review snapshot' })).toBeVisible();
   const healthAccordion = page.locator('.dashboard-accordion').filter({ hasText: 'Application and data health' }).first();

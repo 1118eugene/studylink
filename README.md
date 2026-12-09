@@ -76,6 +76,7 @@ npm run migrate
 ```
 
 The command uses the configured `DATABASE_URL` and records applied filenames in `schema_migrations`. On the Render Docker service, migrations run before the API starts.
+The standard API launch commands (`npm run dev`, `npm run dev:api`, and `npm start`) also apply pending migrations before starting whenever `DATABASE_URL` is configured. Without a database URL, the API keeps its existing local JSON fallback.
 
 To insert the clearly marked synthetic sample courses and resources into a configured database, run:
 

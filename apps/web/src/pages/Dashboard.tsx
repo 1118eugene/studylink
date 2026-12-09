@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { Card } from '../components/Card';
+import { illustrativeLearningActivityPreview } from '@studylink/shared';
 import PageHeader from '../components/PageHeader';
 import { apiFetch } from '../lib/apiClient';
 import { getStoredUser } from '../lib/session';
@@ -138,7 +139,8 @@ type DashboardData = {
   health: { status: string; database: string };
   profile: Profile;
   aiStatus: PublicAiProviderStatus;
-  learningAnalytics: LearningAnalytics;
+  learningAnalytics?: LearningAnalytics;
+  learningAnalyticsError?: string;
   users?: AdminUser[];
   reports?: ContentReport[];
   auditEvents?: AuditEvent[];
@@ -200,28 +202,6 @@ async function loadJson<T>(path: string): Promise<T> {
   return payload as T;
 }
 
-function emptyLearningAnalytics(): LearningAnalytics {
-  const daily = Array.from({ length: 30 }, (_, index) => {
-    const date = new Date();
-    date.setUTCHours(0, 0, 0, 0);
-    date.setUTCDate(date.getUTCDate() - (29 - index));
-    return { date: date.toISOString().slice(0, 10), views: 0 };
-  });
-  return {
-    periodDays: 30,
-    totalViews: 0,
-    activeDays: 0,
-    uniqueMaterials: 0,
-    courseOpens: 0,
-    courseActiveDays: 0,
-    uniqueCourses: 0,
-    daily,
-    courseDaily: daily,
-    topMaterials: [],
-    topCourses: [],
-  };
-}
-
 function isUpcoming(session: StudySession) {
   return Boolean(session.startsAt
     && new Date(session.startsAt).getTime() >= Date.now()
@@ -243,7 +223,13 @@ function Dashboard() {
       setLoading(true);
       setError('');
       try {
-        const [courses, groups, sessions, resources, myResources, notifications, health, profile, aiStatus, learningAnalytics] = await Promise.all([
+        const learningAnalyticsRequest = loadJson<LearningAnalytics>('/api/analytics/learning').then(
+          (learningAnalytics) => ({ learningAnalytics }),
+          (analyticsError: unknown) => ({
+            learningAnalyticsError: analyticsError instanceof Error ? analyticsError.message : 'Learning analytics could not be loaded.',
+          }),
+        );
+        const [courses, groups, sessions, resources, myResources, notifications, health, profile, aiStatus, analyticsResult] = await Promise.all([
           loadJson<{ courses: Course[] }>('/api/courses'),
           loadJson<{ groups: StudyGroup[] }>('/api/groups'),
           loadJson<{ sessions: StudySession[] }>('/api/sessions'),
@@ -253,7 +239,7 @@ function Dashboard() {
           loadJson<{ status: string; database: string }>('/api/health'),
           loadJson<Profile>('/api/profile'),
           loadJson<{ provider: PublicAiProviderStatus }>('/api/ai/status'),
-          loadJson<LearningAnalytics>('/api/analytics/learning').catch(() => emptyLearningAnalytics()),
+          learningAnalyticsRequest,
         ]);
 
         const dashboard: DashboardData = {
@@ -266,7 +252,7 @@ function Dashboard() {
           health,
           profile,
           aiStatus: aiStatus.provider,
-          learningAnalytics,
+          ...analyticsResult,
         };
 
         if (isAdmin) {
@@ -366,7 +352,14 @@ function Dashboard() {
               </div>
             </section> : null}
 
-            <LearningActivityPanel analytics={data.learningAnalytics} isAdmin={isAdmin} />
+            {data.learningAnalytics ? (
+              <LearningActivityPanel analytics={data.learningAnalytics} isAdmin={isAdmin} />
+            ) : (
+              <div className="dashboard-error" role="alert">
+                <strong>Learning activity is unavailable.</strong>
+                <p>{data.learningAnalyticsError || 'Please refresh the dashboard and try again.'}</p>
+              </div>
+            )}
 
             {isAdmin ? <SupervisorReviewSummary /> : null}
 
@@ -432,9 +425,17 @@ function LearningActivityPanel({ analytics, isAdmin }: { analytics: LearningAnal
   const right = 588;
   const top = 14;
   const bottom = 184;
-  const dailyActivity = isAdmin ? analytics.daily : analytics.courseDaily || [];
+  const courseViewsByDate = new Map((analytics.courseDaily || []).map((day) => [day.date, day.views]));
+  const dailyActivity = isAdmin
+    ? analytics.daily
+    : analytics.daily.map((day) => ({
+      ...day,
+      views: day.views + (courseViewsByDate.get(day.date) || 0),
+    }));
   const sourceByDate = new Map(dailyActivity.map((day) => [day.date, day.views]));
-  const hasRecordedActivity = isAdmin ? analytics.totalViews > 0 : (analytics.courseOpens || 0) > 0;
+  const learningEvents = isAdmin ? analytics.totalViews : analytics.totalViews + (analytics.courseOpens || 0);
+  const hasRecordedActivity = learningEvents > 0 || dailyActivity.some((day) => day.views > 0);
+  const activeLearningDays = dailyActivity.filter((day) => day.views > 0).length;
   const topItems = isAdmin ? analytics.topMaterials : analytics.topCourses || [];
   const normalizedDaily = Array.from({ length: 30 }, (_, index) => {
     const date = new Date();
@@ -443,15 +444,19 @@ function LearningActivityPanel({ analytics, isAdmin }: { analytics: LearningAnal
     const isoDate = date.toISOString().slice(0, 10);
     return { date: isoDate, views: sourceByDate.get(isoDate) || 0 };
   });
-  const maxViews = Math.max(1, ...normalizedDaily.map((day) => day.views));
+  const chartDaily = normalizedDaily.map((day, index) => ({
+    ...day,
+    views: hasRecordedActivity ? day.views : illustrativeLearningActivityPreview[index] || 0,
+  }));
+  const maxViews = Math.max(1, ...chartDaily.map((day) => day.views));
   const tickSteps = Math.min(3, maxViews);
   const getPoints = (values: number[]) => values.map((value, index) => {
-    const x = left + (normalizedDaily.length > 1 ? index * (right - left) / (normalizedDaily.length - 1) : 0);
+    const x = left + (chartDaily.length > 1 ? index * (right - left) / (chartDaily.length - 1) : 0);
     const y = bottom - value * (bottom - top) / maxViews;
     return { x, y };
   });
-  const movingAverage = normalizedDaily.map((_, index) => {
-    const window = normalizedDaily.slice(Math.max(0, index - 6), index + 1);
+  const movingAverage = chartDaily.map((_, index) => {
+    const window = chartDaily.slice(Math.max(0, index - 6), index + 1);
     return window.reduce((total, day) => total + day.views, 0) / window.length;
   });
   const getSmoothPath = (values: number[]) => {
@@ -464,7 +469,7 @@ function LearningActivityPanel({ analytics, isAdmin }: { analytics: LearningAnal
       return `${path} C ${midX} ${previous.y}, ${midX} ${point.y}, ${point.x} ${point.y}`;
     }, `M ${points[0].x} ${points[0].y}`);
   };
-  const linePath = getSmoothPath(normalizedDaily.map((day) => day.views));
+  const linePath = getSmoothPath(chartDaily.map((day) => day.views));
   const averagePath = getSmoothPath(movingAverage);
   const dateLabels = [...new Set([0, 5, 11, 17, 23, 29]
     .filter((index) => index < normalizedDaily.length))]
@@ -479,8 +484,8 @@ function LearningActivityPanel({ analytics, isAdmin }: { analytics: LearningAnal
       { value: analytics.uniqueMaterials, label: 'Materials viewed' },
     ]
     : [
-      { value: analytics.courseOpens || 0, label: 'Course opens' },
-      { value: analytics.courseActiveDays || 0, label: 'Active days' },
+      { value: learningEvents, label: 'Learning events' },
+      { value: activeLearningDays, label: 'Active days' },
       { value: analytics.uniqueCourses || 0, label: 'Courses opened' },
     ];
 
@@ -488,12 +493,10 @@ function LearningActivityPanel({ analytics, isAdmin }: { analytics: LearningAnal
     <section className="detail-panel dashboard-learning-activity" aria-labelledby="learning-activity-heading">
       <div className="section-header dashboard-learning-activity-header">
         <div>
-          <h2 id="learning-activity-heading">{isAdmin ? 'Student material activity' : 'Your course activity'}</h2>
+          <h2 id="learning-activity-heading">{isAdmin ? 'Student material activity' : 'Your learning activity'}</h2>
           <p>{hasRecordedActivity
-            ? `${isAdmin ? 'Learning material' : 'Course'} opens over the last ${analytics.periodDays} days`
-            : isAdmin
-              ? 'No learning activity recorded yet. Open a resource to start the trend.'
-              : 'No course activity recorded yet. Open a course to start the trend.'}</p>
+            ? `${isAdmin ? 'Learning material' : 'Course and resource'} opens over the last ${analytics.periodDays} days`
+            : 'Illustrative preview — real peaks appear as learning activity is recorded.'}</p>
         </div>
         <span className="panel-pill">Last 30 days</span>
       </div>
@@ -507,12 +510,12 @@ function LearningActivityPanel({ analytics, isAdmin }: { analytics: LearningAnal
       </div>
       <div className="dashboard-learning-grid">
         <div className="dashboard-learning-chart-wrap">
-          <h3>{isAdmin ? 'Daily material opens' : 'Daily course opens'}</h3>
+          <h3>{isAdmin ? 'Daily material opens' : 'Daily learning activity'}</h3>
           <svg
             className="dashboard-learning-chart"
             viewBox={`0 0 ${chartWidth} ${chartHeight}`}
             role="img"
-            aria-label={`Daily ${isAdmin ? 'learning material' : 'course'} opens over the last ${analytics.periodDays} days`}
+            aria-label={`Daily ${isAdmin ? 'learning material' : 'learning'} activity over the last ${analytics.periodDays} days${hasRecordedActivity ? '' : ', illustrative preview'}`}
           >
             {Array.from({ length: tickSteps + 1 }, (_, step) => {
               const y = top + step * (bottom - top) / tickSteps;
@@ -530,9 +533,9 @@ function LearningActivityPanel({ analytics, isAdmin }: { analytics: LearningAnal
             })}
             {linePath ? <path d={linePath} className="dashboard-learning-line" /> : null}
             {averagePath ? <path d={averagePath} className="dashboard-learning-average-line" /> : null}
-            {getPoints(normalizedDaily.map((day) => day.views)).map((point, index) => ({ point, index })).filter(({ index }) => index % 7 === 0 || index === normalizedDaily.length - 1).map(({ point, index }) => (
+            {getPoints(chartDaily.map((day) => day.views)).map((point, index) => ({ point, index })).filter(({ index }) => index % 7 === 0 || index === chartDaily.length - 1).map(({ point, index }) => (
               <circle key={`point-${index}`} cx={point.x} cy={point.y} r="4" className="dashboard-learning-point">
-                <title>{normalizedDaily[index]?.date}: {normalizedDaily[index]?.views || 0} daily opens</title>
+                <title>{chartDaily[index]?.date}: {chartDaily[index]?.views || 0} daily opens</title>
               </circle>
             ))}
             {dateLabels.map((day) => {
@@ -546,18 +549,18 @@ function LearningActivityPanel({ analytics, isAdmin }: { analytics: LearningAnal
             })}
           </svg>
           <div className="dashboard-learning-chart-legend" aria-label="Chart legend">
-            <span className="dashboard-learning-legend-item is-daily">{isAdmin ? 'Daily opens' : 'Daily course opens'}</span>
+            <span className="dashboard-learning-legend-item is-daily">{isAdmin ? 'Daily opens' : 'Daily learning activity'}</span>
             <span className="dashboard-learning-legend-item is-average">7-day average</span>
           </div>
           <div className="dashboard-learning-series-values" aria-label="Latest chart values">
-            <span><strong>{isAdmin ? 'Daily opens' : 'Daily course opens'}</strong>: {normalizedDaily[normalizedDaily.length - 1]?.views || 0}</span>
+            <span><strong>{isAdmin ? 'Daily opens' : 'Daily learning activity'}</strong>: {chartDaily[chartDaily.length - 1]?.views || 0}</span>
             <span><strong>7-day average</strong>: {Math.round(movingAverage[movingAverage.length - 1] || 0)}</span>
           </div>
         </div>
         <div className="dashboard-learning-top">
           <h3>{isAdmin ? 'Most opened materials' : 'Your most opened courses'}</h3>
           {topItems.length === 0 ? (
-            <p className="dashboard-empty-copy">{isAdmin ? 'Open a learning resource to start building your activity trend.' : 'Open a course to see it in your activity list.'}</p>
+            <p className="dashboard-empty-copy">{isAdmin ? 'Open a learning resource to start building your activity trend.' : 'Open a course to populate your most-opened courses list.'}</p>
           ) : (
             <ol>
               {topItems.map((material) => (
@@ -620,7 +623,7 @@ function StudentDashboard({
   const joinedGroups = data.groups.filter((group) => group.isMember);
   const joinedSessions = data.sessions.filter((session) => session.isEnrolled);
   const summaryStats = [
-    { label: 'Materials covered', detail: 'Distinct resources you opened', value: data.learningAnalytics.uniqueMaterials, href: '/learning?view=resources' },
+    { label: 'Materials covered', detail: 'Distinct resources you opened', value: data.learningAnalytics?.uniqueMaterials ?? '—', href: '/learning?view=resources' },
     { label: 'Study groups joined', detail: 'Groups you belong to', value: joinedGroups.length, href: '/groups' },
     { label: 'Sessions joined', detail: 'Past and upcoming sessions', value: joinedSessions.length, href: '/sessions' },
   ];

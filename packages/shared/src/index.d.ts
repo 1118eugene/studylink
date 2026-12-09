@@ -13,6 +13,8 @@ export declare const reportReasons: readonly [
 ];
 export type ReportReason = (typeof reportReasons)[number];
 
+export declare const illustrativeLearningActivityPreview: readonly number[];
+
 export declare const designTokens: {
   readonly color: {
     readonly surface: '#FFFFFF';

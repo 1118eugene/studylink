@@ -56,29 +56,29 @@ const courses = [
 
 const sampleResources = [
   {
-    title: 'APT3060 sample lecture notes',
-    type: 'note',
-    url: 'https://example.com/studylink/sample/apt3060-notes.txt',
+    title: 'Recursion in Computer Science',
+    type: 'article',
+    url: 'https://en.wikipedia.org/wiki/Recursion_(computer_science)',
   },
   {
-    title: 'APT3060 sample reading PDF',
-    type: 'pdf',
-    url: 'https://example.com/studylink/sample/apt3060-reading.pdf',
+    title: 'Binary Search Tree Visualization',
+    type: 'interactive guide',
+    url: 'https://www.cs.usfca.edu/~galles/visualization/BST.html',
   },
   {
-    title: 'APT3060 sample podcast',
-    type: 'podcast',
-    url: 'https://example.com/studylink/sample/apt3060-podcast.mp3',
+    title: 'Sprint Planning Guide',
+    type: 'guide',
+    url: 'https://www.atlassian.com/agile/scrum/sprint-planning',
   },
   {
-    title: 'APT3060 sample MCQ set',
-    type: 'mcq',
-    url: 'https://example.com/studylink/sample/apt3060-mcqs',
+    title: 'Sprint Retrospective Guide',
+    type: 'guide',
+    url: 'https://www.atlassian.com/agile/scrum/retrospectives',
   },
   {
-    title: 'APT3060 sample past paper',
-    type: 'past paper',
-    url: 'https://example.com/studylink/sample/apt3060-past-paper.pdf',
+    title: 'Business Case Analysis Template',
+    type: 'template',
+    url: 'https://www.projectmanager.com/templates/business-case-template',
   },
 ];
 
@@ -97,7 +97,7 @@ try {
   curatedLinks = {};
 }
 
-const sourceNote = 'SAMPLE DATA for demonstration only; replace with a verified course source.';
+const sourceNote = 'SAMPLE DATA for demonstration only; verify relevance to the course before assigning.';
 
 async function findId(sql, values) {
   const result = await client.query(sql, values);

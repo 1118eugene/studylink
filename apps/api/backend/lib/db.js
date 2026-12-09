@@ -94,6 +94,87 @@ const defaultCourses = [
     level: 'Year 1',
     delivery_mode: 'Lecture',
   },
+  {
+    id: 9,
+    code: 'CS102',
+    category: 'Computer Science',
+    title: 'Data Structures',
+    description: 'Introduction to core data structures and their applications.',
+    level: 'Year 1',
+    delivery_mode: 'Blended',
+  },
+  {
+    id: 10,
+    code: 'APT3060',
+    category: 'Science',
+    title: 'Mobile Programming',
+    description: 'SAMPLE course catalogue entry for demonstration.',
+    level: 'Year 3',
+    delivery_mode: 'Blended',
+  },
+  {
+    id: 11,
+    code: 'APT3061',
+    category: 'Science',
+    title: 'Web Application Development',
+    description: 'SAMPLE course catalogue entry for demonstration.',
+    level: 'Year 3',
+    delivery_mode: 'Blended',
+  },
+  {
+    id: 12,
+    code: 'BUS102',
+    category: 'Business',
+    title: 'Principles of Management',
+    description: 'SAMPLE course catalogue entry for demonstration.',
+    level: 'Year 1',
+    delivery_mode: 'Blended',
+  },
+  {
+    id: 13,
+    code: 'PHA201',
+    category: 'Pharmacy',
+    title: 'Pharmaceutical Chemistry',
+    description: 'SAMPLE course catalogue entry for demonstration.',
+    level: 'Year 2',
+    delivery_mode: 'Blended',
+  },
+  {
+    id: 14,
+    code: 'HUM201',
+    category: 'Humanities',
+    title: 'Academic Communication',
+    description: 'SAMPLE course catalogue entry for demonstration.',
+    level: 'Year 2',
+    delivery_mode: 'Blended',
+  },
+  {
+    id: 15,
+    code: 'NUR201',
+    category: 'Nursing',
+    title: 'Foundations of Nursing Practice',
+    description: 'SAMPLE course catalogue entry for demonstration.',
+    level: 'Year 2',
+    delivery_mode: 'Blended',
+  },
+  {
+    id: 16,
+    code: 'LAW201',
+    category: 'Law',
+    title: 'Introduction to Constitutional Law',
+    description: 'SAMPLE course catalogue entry for demonstration.',
+    level: 'Year 2',
+    delivery_mode: 'Blended',
+  },
+  {
+    id: 17,
+    code: 'PSY201',
+    category: 'Psychology',
+    title: 'Research Methods in Psychology',
+    description: 'SAMPLE course catalogue entry for demonstration.',
+    level: 'Year 2',
+    delivery_mode: 'Blended',
+  },
 ];
 
 const defaultLocalState = {
@@ -114,10 +195,11 @@ const defaultLocalState = {
     { id: 6, name: 'Calculus Problem Solvers', description: 'Practice problem sets and share concepts for exam preparation.', course_name: 'Calculus I', course_code: 'MATH101', meeting_type: 'Online', image_url: 'https://images.unsplash.com/photo-1509062522246-3755977927d7?auto=format&fit=crop&w=1200&q=80', who_can_join: 'Students taking calculus or revising for math exams.', join_requirements: ['Attempt the problem set before the meeting.'], group_rules: ['Work through problems step by step.', 'Share methods, not just answers.'], member_benefits: ['Live problem-solving help.', 'Revision of core calculus methods.'], new_member_steps: ['Download the shared formula sheet.', 'Solve one warm-up problem with the group.'], communication_channel: 'Video meetings with posted summaries after every session.', schedule_notes: 'Online reviews are best for remote revision and short quiz practice.', owner_user_id: 1, enrollments: [] },
   ],
   resources: [
-    { id: 1, title: 'Recursion Notes', resource_type: 'pdf', url: '/assets/recursion.pdf', description: 'Study notes for recursion concepts.', usage_notes: 'Use before the CS101 practice session.', audience: 'CS101 beginners', enrollments: [] },
-    { id: 2, title: 'Binary Trees Slides', resource_type: 'ppt', url: '/assets/trees.pptx', description: 'Slides for tree traversal and heap concepts.', usage_notes: 'Useful for the CS201 workshop.', audience: 'CS201 students', enrollments: [] },
-    { id: 3, title: 'Software Sprint Checklist', resource_type: 'doc', url: 'https://example.com/sprint-checklist', description: 'Team coordination checklist for sprint planning and reviews.', usage_notes: 'Best for CS401 team leads.', audience: 'CS401 project groups', enrollments: [] },
-    { id: 4, title: 'Business Case Analysis Template', resource_type: 'doc', url: 'https://example.com/case-analysis-template', description: 'Reusable structure for business case presentations and group discussions.', usage_notes: 'Start here when preparing BUS101 presentations.', audience: 'BUS101 classmates', enrollments: [] },
+    { id: 1, title: 'Recursion in Computer Science', resource_type: 'article', url: 'https://en.wikipedia.org/wiki/Recursion_(computer_science)', description: 'Overview of recursion in computer science.', usage_notes: 'Use before the CS101 practice session.', audience: 'CS101 beginners', enrollments: [] },
+    { id: 2, title: 'Binary Search Tree Visualization', resource_type: 'interactive guide', url: 'https://www.cs.usfca.edu/~galles/visualization/BST.html', description: 'Interactive visualization of binary search tree operations.', usage_notes: 'Useful for the CS201 workshop.', audience: 'CS201 students', enrollments: [] },
+    { id: 3, title: 'Sprint Planning Guide', resource_type: 'guide', url: 'https://www.atlassian.com/agile/scrum/sprint-planning', description: 'Guide to preparing and running an effective sprint planning session.', usage_notes: 'Best for CS401 team leads.', audience: 'CS401 project groups', enrollments: [] },
+    { id: 4, title: 'Business Case Analysis Template', resource_type: 'template', url: 'https://www.projectmanager.com/templates/business-case-template', description: 'Reusable structure for business case presentations and group discussions.', usage_notes: 'Start here when preparing BUS101 presentations.', audience: 'BUS101 classmates', enrollments: [] },
+    { id: 5, title: 'Sprint Retrospective Guide', resource_type: 'guide', url: 'https://www.atlassian.com/agile/scrum/retrospectives', description: 'Guide to reflecting on sprint outcomes and identifying improvements.', usage_notes: 'Use after a sprint review to agree on improvements.', audience: 'APT3065 project teams', enrollments: [] },
   ],
   users: [
     { id: 1, email: 'demo@studylink.local', full_name: 'StudyLink Demo User', password_hash: '', university: 'USIU-Africa', role: 'student', major: 'Computer Science', year_of_study: 'Year 3', bio: 'Coordinates course projects and shares revision plans.' },
@@ -198,6 +280,14 @@ function normalizeLocalState(raw) {
     image_url: course.image_url || course.image || '',
     level: course.level || 'Year 1',
   }));
+  const existingCourseCodes = new Set(state.courses.map((course) => String(course.code).trim().toUpperCase()));
+  let nextCourseId = Math.max(0, ...state.courses.map((course) => Number(course.id) || 0)) + 1;
+  for (const course of defaultCourses) {
+    const code = course.code.toUpperCase();
+    if (existingCourseCodes.has(code)) continue;
+    state.courses.push({ ...course, id: nextCourseId++ });
+    existingCourseCodes.add(code);
+  }
 
   state.contact_messages = state.contact_messages || [];
   state.group_enrollments = state.group_enrollments || [];
