@@ -24,12 +24,13 @@ $env:JAVA_HOME = 'C:\Program Files\Android\Android Studio\jbr'
 $env:ANDROID_HOME = "$env:LOCALAPPDATA\Android\Sdk"
 $env:ANDROID_SDK_ROOT = $env:ANDROID_HOME
 $env:PATH = "$env:JAVA_HOME\bin;$env:ANDROID_HOME\platform-tools;$env:PATH"
-.\apps\mobile\android\gradlew.bat -p .\apps\mobile\android installDebug -PnewArchEnabled=false
-adb reverse tcp:8081 tcp:8081
+.\apps\mobile\android\gradlew.bat -p .\apps\mobile\android assembleDebug -PnewArchEnabled=false
+adb -s emulator-5554 install -r .\apps\mobile\android\app\build\outputs\apk\debug\app-debug.apk
+adb -s emulator-5554 reverse tcp:8081 tcp:8081
 npm run dev:mobile
 ```
 
-Leave Metro running while editing. Fast Refresh applies JavaScript and style changes; native dependency or Android configuration changes still require a new debug build.
+Use the serial for the intended emulator/device with every install and reverse command; this avoids ambiguous targeting when a phone and emulator are connected together. Leave Metro running while editing. Fast Refresh applies JavaScript and style changes; native dependency or Android configuration changes still require a new debug build.
 
 The APK installed by `build-phone.ps1` is a standalone native app and does not need USB, Expo Go, or Metro to run. Its API URL is selected from `STUDYLINK_API_URL`, then `EXPO_PUBLIC_API_URL`, then `apps/mobile/.env`; set one to a deployed HTTPS API for use away from the development computer. If none is configured, the script uses the computer's Wi-Fi address for a local API, which requires the phone and computer to remain on the same network and the API server to stay running.
 
