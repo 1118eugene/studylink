@@ -1,10 +1,12 @@
 import { useEffect, useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { Card } from '../components/Card';
-import { illustrativeLearningActivityPreview } from '@studylink/shared';
+import { AdminLearningActivityPanel } from '../components/AdminLearningActivityPanel';
 import PageHeader from '../components/PageHeader';
+import { StudentLearningActivityPanel } from '../components/StudentLearningActivityPanel';
 import { apiFetch } from '../lib/apiClient';
 import { getStoredUser } from '../lib/session';
+import type { LearningAnalytics } from '../types/learningAnalytics';
 
 type Course = {
   id: number;
@@ -113,21 +115,6 @@ type PublicAiProviderStatus = Pick<
   'actor' | 'actorType' | 'mode' | 'connected' | 'lastSeenAt' | 'statusCheckedAt'
   | 'responseSource' | 'externalRequestsTracked' | 'promptPrivacy'
 >;
-
-type LearningAnalytics = {
-  periodDays: number;
-  totalViews: number;
-  activeDays: number;
-  uniqueMaterials: number;
-  courseOpens?: number;
-  courseActiveDays?: number;
-  uniqueCourses?: number;
-  activeLearners?: number;
-  daily: Array<{ date: string; views: number }>;
-  courseDaily?: Array<{ date: string; views: number }>;
-  topMaterials: Array<{ title: string; views: number }>;
-  topCourses?: Array<{ title: string; views: number }>;
-};
 
 type DashboardData = {
   courses: Course[];
@@ -353,7 +340,9 @@ function Dashboard() {
             </section> : null}
 
             {data.learningAnalytics ? (
-              <LearningActivityPanel analytics={data.learningAnalytics} isAdmin={isAdmin} />
+              isAdmin
+                ? <AdminLearningActivityPanel analytics={data.learningAnalytics} />
+                : <StudentLearningActivityPanel analytics={data.learningAnalytics} />
             ) : (
               <div className="dashboard-error" role="alert">
                 <strong>Learning activity is unavailable.</strong>
@@ -412,173 +401,6 @@ function Dashboard() {
             {isAdmin ? <RequirementCoverage /> : null}
           </>
         ) : null}
-        </div>
-      </div>
-    </section>
-  );
-}
-
-function LearningActivityPanel({ analytics, isAdmin }: { analytics: LearningAnalytics; isAdmin: boolean }) {
-  const chartWidth = 600;
-  const chartHeight = 220;
-  const left = 42;
-  const right = 588;
-  const top = 14;
-  const bottom = 184;
-  const courseViewsByDate = new Map((analytics.courseDaily || []).map((day) => [day.date, day.views]));
-  const dailyActivity = isAdmin
-    ? analytics.daily
-    : analytics.daily.map((day) => ({
-      ...day,
-      views: day.views + (courseViewsByDate.get(day.date) || 0),
-    }));
-  const sourceByDate = new Map(dailyActivity.map((day) => [day.date, day.views]));
-  const learningEvents = isAdmin ? analytics.totalViews : analytics.totalViews + (analytics.courseOpens || 0);
-  const hasRecordedActivity = learningEvents > 0 || dailyActivity.some((day) => day.views > 0);
-  const activeLearningDays = dailyActivity.filter((day) => day.views > 0).length;
-  const useIllustrativeTrend = activeLearningDays < 3;
-  const topItems = isAdmin ? analytics.topMaterials : analytics.topCourses || [];
-  const normalizedDaily = Array.from({ length: 30 }, (_, index) => {
-    const date = new Date();
-    date.setUTCHours(0, 0, 0, 0);
-    date.setUTCDate(date.getUTCDate() - (29 - index));
-    const isoDate = date.toISOString().slice(0, 10);
-    return { date: isoDate, views: sourceByDate.get(isoDate) || 0 };
-  });
-  const chartDaily = normalizedDaily.map((day, index) => ({
-    ...day,
-    views: useIllustrativeTrend ? illustrativeLearningActivityPreview[index] || 0 : day.views,
-  }));
-  const maxViews = Math.max(1, ...chartDaily.map((day) => day.views));
-  const tickSteps = Math.min(3, maxViews);
-  const getPoints = (values: number[]) => values.map((value, index) => {
-    const x = left + (chartDaily.length > 1 ? index * (right - left) / (chartDaily.length - 1) : 0);
-    const y = bottom - value * (bottom - top) / maxViews;
-    return { x, y };
-  });
-  const movingAverage = chartDaily.map((_, index) => {
-    const window = chartDaily.slice(Math.max(0, index - 6), index + 1);
-    return window.reduce((total, day) => total + day.views, 0) / window.length;
-  });
-  const getSmoothPath = (values: number[]) => {
-    const points = getPoints(values);
-    if (points.length === 0) return '';
-    if (points.length === 1) return `M ${points[0].x} ${points[0].y}`;
-    return points.slice(1).reduce((path, point, index) => {
-      const previous = points[index];
-      const midX = (previous.x + point.x) / 2;
-      return `${path} C ${midX} ${previous.y}, ${midX} ${point.y}, ${point.x} ${point.y}`;
-    }, `M ${points[0].x} ${points[0].y}`);
-  };
-  const linePath = getSmoothPath(chartDaily.map((day) => day.views));
-  const averagePath = getSmoothPath(movingAverage);
-  const dateLabels = [...new Set([0, Math.floor((normalizedDaily.length - 1) / 2), normalizedDaily.length - 1]
-    .filter((index) => index < normalizedDaily.length))]
-    .map((index) => normalizedDaily[index])
-    .filter((day): day is LearningAnalytics['daily'][number] => Boolean(day));
-  const dateLabelIndices = dateLabels.map((day) => normalizedDaily.indexOf(day));
-  const topViews = Math.max(1, ...topItems.map((item) => item.views));
-  const metricItems = isAdmin
-    ? [
-      { value: analytics.totalViews, label: 'Student opens' },
-      { value: analytics.activeLearners || 0, label: 'Active students' },
-      { value: analytics.uniqueMaterials, label: 'Materials viewed' },
-    ]
-    : [
-      { value: learningEvents, label: 'Learning events' },
-      { value: activeLearningDays, label: 'Active days' },
-      { value: analytics.uniqueCourses || 0, label: 'Courses opened' },
-    ];
-
-  return (
-    <section className="detail-panel dashboard-learning-activity" aria-labelledby="learning-activity-heading">
-      <div className="section-header dashboard-learning-activity-header">
-        <div>
-          <h2 id="learning-activity-heading">{isAdmin ? 'Student material activity' : 'Your learning activity'}</h2>
-          <p>{useIllustrativeTrend
-            ? hasRecordedActivity
-              ? 'Limited history — illustrative trend shown; the counts above reflect actual activity.'
-              : 'Illustrative preview — real peaks appear as learning activity is recorded.'
-            : `${isAdmin ? 'Learning material' : 'Course and resource'} opens over the last ${analytics.periodDays} days`}</p>
-        </div>
-        <span className="panel-pill">Last 30 days</span>
-      </div>
-      <div className="dashboard-learning-metrics">
-        {metricItems.map((item) => (
-          <div className="dashboard-learning-metric" key={item.label}>
-            <strong>{item.value}</strong>
-            <span>{item.label}</span>
-          </div>
-        ))}
-      </div>
-      <div className="dashboard-learning-grid">
-        <div className="dashboard-learning-chart-wrap">
-          <h3>{isAdmin ? 'Daily material opens' : 'Daily learning activity'}</h3>
-          <svg
-            className="dashboard-learning-chart"
-            viewBox={`0 0 ${chartWidth} ${chartHeight}`}
-            role="img"
-            aria-label={`Daily ${isAdmin ? 'learning material' : 'learning'} activity over the last ${analytics.periodDays} days${useIllustrativeTrend ? ', illustrative trend due to limited history' : ''}`}
-          >
-            {Array.from({ length: tickSteps + 1 }, (_, step) => {
-              const y = top + step * (bottom - top) / tickSteps;
-              const value = Math.round(maxViews * (tickSteps - step) / tickSteps);
-              return (
-                <g key={step}>
-                  <line x1={left} x2={right} y1={y} y2={y} className="dashboard-learning-gridline" />
-                  <text x={left - 10} y={y + 4} textAnchor="end" className="dashboard-learning-axis-label">{value}</text>
-                </g>
-              );
-            })}
-            {dateLabelIndices.map((index) => {
-              const x = left + (normalizedDaily.length > 1 ? index * (right - left) / (normalizedDaily.length - 1) : 0);
-              return <line key={`grid-${index}`} x1={x} x2={x} y1={top} y2={bottom} className="dashboard-learning-gridline" />;
-            })}
-            {linePath ? <path d={linePath} className="dashboard-learning-line" /> : null}
-            {averagePath ? <path d={averagePath} className="dashboard-learning-average-line" /> : null}
-            {getPoints(chartDaily.map((day) => day.views)).map((point, index) => ({ point, index })).filter(({ index }) => index % 7 === 0 || index === chartDaily.length - 1).map(({ point, index }) => (
-              <circle key={`point-${index}`} cx={point.x} cy={point.y} r="4" className="dashboard-learning-point">
-                <title>{chartDaily[index]?.date}: {chartDaily[index]?.views || 0} daily opens</title>
-              </circle>
-            ))}
-            {dateLabels.map((day) => {
-              const index = normalizedDaily.indexOf(day);
-              const x = left + (normalizedDaily.length > 1 ? index * (right - left) / (normalizedDaily.length - 1) : 0);
-              return (
-                <text key={day.date} x={x} y={chartHeight - 8} textAnchor="middle" className="dashboard-learning-axis-label">
-                  {new Date(`${day.date}T00:00:00Z`).toLocaleDateString(undefined, { month: 'short', day: 'numeric', timeZone: 'UTC' })}
-                </text>
-              );
-            })}
-          </svg>
-          <div className="dashboard-learning-chart-legend" aria-label="Chart legend">
-            <span className="dashboard-learning-legend-item is-daily">{useIllustrativeTrend ? 'Illustrative trend' : isAdmin ? 'Daily opens' : 'Daily learning activity'}</span>
-            <span className="dashboard-learning-legend-item is-average">{useIllustrativeTrend ? 'Illustrative 7-day average' : '7-day average'}</span>
-          </div>
-          <div className="dashboard-learning-series-values" aria-label="Latest chart values">
-            <span><strong>{isAdmin ? 'Daily opens' : 'Daily learning activity'}</strong>: {normalizedDaily[normalizedDaily.length - 1]?.views || 0}</span>
-            <span><strong>7-day average</strong>: {Math.round(normalizedDaily.slice(-7).reduce((total, day) => total + day.views, 0) / 7)}</span>
-          </div>
-        </div>
-        <div className="dashboard-learning-top">
-          <h3>{isAdmin ? 'Most opened materials' : 'Your most opened courses'}</h3>
-          {topItems.length === 0 ? (
-            <p className="dashboard-empty-copy">{isAdmin ? 'Open a learning resource to start building your activity trend.' : 'Open a course to populate your most-opened courses list.'}</p>
-          ) : (
-            <ol>
-              {topItems.map((material) => (
-                <li key={material.title}>
-                  <div className="dashboard-learning-material-label">
-                    <span>{material.title}</span>
-                    <strong>{material.views}</strong>
-                  </div>
-                  <span className="dashboard-learning-material-track" aria-hidden="true">
-                    <span style={{ width: `${material.views * 100 / topViews}%` }} />
-                  </span>
-                </li>
-              ))}
-            </ol>
-          )}
         </div>
       </div>
     </section>

@@ -4,7 +4,7 @@ import { Card } from '../components/Card';
 import { useAuth } from '../context/AuthContext';
 import { api } from '../services/api';
 import type { AcademicCourse, AcademicProgram, AcademicSchool, AdminAiProvider, AdminAuditEvent, AdminContentReport, AdminUser, ApiHealth, LearningAnalytics } from '../types/api';
-import { LearningActivityChart } from '../components/LearningActivityChart';
+import { AdminLearningActivityChart } from '../components/AdminLearningActivityChart';
 import { useMobileTheme } from '../theme';
 import * as FileSystem from 'expo-file-system';
 import * as Sharing from 'expo-sharing';
@@ -465,7 +465,7 @@ export function AdminConsoleScreen() {
       {!loading && section === 'overview' ? (
         <>
           {analyticsError ? <Text accessibilityRole="alert" style={{ color: colors.danger, marginBottom: spacing.gap }}>Learning activity unavailable: {analyticsError}</Text> : null}
-          {learningAnalytics ? <LearningActivityChart analytics={learningAnalytics} isAdmin /> : null}
+          {learningAnalytics ? <AdminLearningActivityChart analytics={learningAnalytics} /> : null}
           <View style={[styles.dashboardCard, { marginBottom: spacing.gap }]}>
             <Text accessibilityRole="header" maxFontSizeMultiplier={1.3} style={[styles.cardTitle, { marginBottom: 0 }]}>Workspace health</Text>
             <Text maxFontSizeMultiplier={1.3} style={styles.subtitle}>

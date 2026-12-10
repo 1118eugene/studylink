@@ -1,7 +1,7 @@
 import { useEffect, useState, type FormEvent } from 'react';
 import { useNavigate, Link } from 'react-router-dom';
 import { apiFetch } from '../lib/apiClient';
-import { getStoredUser, setStoredAuth } from '../lib/session';
+import { getStoredUser, setStoredAuth, type StoredUser } from '../lib/session';
 import GoogleSignInButton from '../components/GoogleSignInButton';
 type LoginProps = {
   onAuthSuccess: () => void;
@@ -11,6 +11,7 @@ type LoginProps = {
 function Login({ onAuthSuccess, portal = 'student' }: LoginProps) {
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
+  const [passwordVisible, setPasswordVisible] = useState(false);
   const [error, setError] = useState('');
   const [invalidFields, setInvalidFields] = useState<{ email?: boolean; password?: boolean }>({});
   const navigate = useNavigate();
@@ -35,8 +36,11 @@ function Login({ onAuthSuccess, portal = 'student' }: LoginProps) {
       });
 
       if (!response.ok) {
-        const data = await response.json();
-        const message = data.message || 'Login failed';
+        const data: { message?: string } | null = await response.json().catch(() => null);
+        const message = data?.message
+          || (response.status === 404
+            ? 'The sign-in service was not found. Check the API URL configured for this website.'
+            : `Sign-in failed (HTTP ${response.status}). Please try again.`);
         setError(message);
         if (response.status === 401) {
           setInvalidFields({ email: true, password: true });
@@ -71,9 +75,16 @@ function Login({ onAuthSuccess, portal = 'student' }: LoginProps) {
         method: 'POST',
         body: JSON.stringify({ credential, portal }),
       });
-      const data = await response.json();
+      const data: { message?: string; user?: StoredUser; token?: string } | null = await response.json().catch(() => null);
       if (!response.ok) {
-        setError(data.message || 'Google sign-in failed. Please try again.');
+        setError(data?.message
+          || (response.status === 404
+            ? 'The sign-in service was not found. Check the API URL configured for this website.'
+            : `Google sign-in failed (HTTP ${response.status}). Please try again.`));
+        return;
+      }
+      if (!data?.user || !data.token) {
+        setError('The sign-in service returned incomplete account details. Please try again.');
         return;
       }
 
@@ -133,7 +144,7 @@ function Login({ onAuthSuccess, portal = 'student' }: LoginProps) {
               <label htmlFor="login-password">Password</label>
               <input
                 id="login-password"
-                type="password"
+                type={passwordVisible ? 'text' : 'password'}
                 autoComplete="current-password"
                 placeholder="Enter your password"
                 value={password}
@@ -146,6 +157,15 @@ function Login({ onAuthSuccess, portal = 'student' }: LoginProps) {
                 className={`form-input ${invalidFields.password ? 'input-invalid' : ''}`}
                 required
               />
+              <button
+                type="button"
+                className="auth-link"
+                aria-pressed={passwordVisible}
+                onClick={() => setPasswordVisible((visible) => !visible)}
+                style={{ border: 0, background: 'transparent', padding: 0, marginTop: 8, cursor: 'pointer' }}
+              >
+                {passwordVisible ? 'Hide password' : 'Show password'}
+              </button>
               <p className="form-help">Use the password you created when you signed up.</p>
               <Link to="/forgot-password" className="auth-link">Forgot your password?</Link>
             </div>

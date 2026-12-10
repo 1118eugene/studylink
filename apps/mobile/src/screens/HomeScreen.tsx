@@ -6,7 +6,8 @@ import type { AdminAuditEvent, AdminContentReport, AdminUser, ApiHealth, AppNoti
 import { useMobileTheme } from '../theme';
 import { EmptyState, ErrorState, LoadingState } from '../components/ScreenState';
 import { CourseThumbnail } from '../components/CourseThumbnail';
-import { LearningActivityChart } from '../components/LearningActivityChart';
+import { AdminLearningActivityChart } from '../components/AdminLearningActivityChart';
+import { StudentLearningActivityChart } from '../components/StudentLearningActivityChart';
 import type { MainNavigation } from '../navigation/types';
 import { useAuth } from '../context/AuthContext';
 
@@ -315,9 +316,11 @@ export function HomeScreen() {
           colors={colors}
           styles={styles}
         />
-        {data.learningAnalytics ? (
-          <LearningActivityChart analytics={data.learningAnalytics} isAdmin={user?.role === 'admin'} />
-        ) : null}
+        {data.learningAnalytics
+          ? user?.role === 'admin'
+            ? <AdminLearningActivityChart analytics={data.learningAnalytics} />
+            : <StudentLearningActivityChart analytics={data.learningAnalytics} />
+          : null}
         {errors.analytics ? <ErrorState message={`Learning activity unavailable: ${errors.analytics}`} onRetry={load} /> : null}
         <View style={[styles.dashboardCard, { marginBottom: spacing.gap }]}>
           <Text accessibilityRole="header" maxFontSizeMultiplier={1.3} style={[styles.cardTitle, { marginBottom: 0 }]}>Workspace health</Text>

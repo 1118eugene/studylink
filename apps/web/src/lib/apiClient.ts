@@ -1,6 +1,8 @@
 import { getStoredUser } from './session';
 
-const API_BASE = (import.meta.env.VITE_API_URL || '').trim();
+const API_BASE = (import.meta.env.VITE_API_URL || '')
+  .trim()
+  .replace(/\/+$/, '');
 // Prefer a local backend during development when running on localhost
 const FALLBACK_BACKEND = (typeof window !== 'undefined' && (window.location.hostname === 'localhost' || window.location.hostname === '127.0.0.1'))
   ? 'http://localhost:4000'

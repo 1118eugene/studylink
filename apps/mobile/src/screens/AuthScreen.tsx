@@ -98,6 +98,7 @@ export function AuthScreen() {
   const [program, setProgram] = useState('');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
+  const [passwordVisible, setPasswordVisible] = useState(false);
   const [privacyAccepted, setPrivacyAccepted] = useState(false);
   const [busy, setBusy] = useState(false);
   const [recovering, setRecovering] = useState(false);
@@ -223,6 +224,8 @@ export function AuthScreen() {
               onPress={() => {
                 setPortal(option);
                 if (option === 'admin') setRegistering(false);
+                setPassword('');
+                setPasswordVisible(false);
                 setRecovering(false);
                 setRecoveryMessage('');
                 setBusy(false);
@@ -259,7 +262,9 @@ export function AuthScreen() {
         <Text style={styles.label}>Email</Text>
         <TextInput
           style={styles.input}
+          accessibilityLabel={`${portal === 'admin' ? 'Administrator' : 'Student'} email address`}
           value={email}
+          placeholder="Enter your email"
           onChangeText={(value) => {
             emailEdited.current = true;
             setEmail(value);
@@ -277,7 +282,29 @@ export function AuthScreen() {
           <>
             <Text style={[styles.subtitle, { marginTop: -6, marginBottom: 10 }]}>Your email is remembered on this device. Your password is never saved.</Text>
             <Text style={styles.label}>Password</Text>
-            <TextInput style={styles.input} value={password} onChangeText={setPassword} secureTextEntry autoComplete={registering ? 'new-password' : 'password'} maxLength={128} />
+            <TextInput
+              style={styles.input}
+              accessibilityLabel={`${portal === 'admin' ? 'Administrator' : 'Student'} password`}
+              value={password}
+              onChangeText={setPassword}
+              placeholder="Enter your password"
+              secureTextEntry={!passwordVisible}
+              autoComplete={registering ? 'new-password' : 'password'}
+              returnKeyType="done"
+              onSubmitEditing={() => { void submit(); }}
+              maxLength={128}
+            />
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel={passwordVisible ? 'Hide password' : 'Show password'}
+              accessibilityState={{ selected: passwordVisible }}
+              onPress={() => setPasswordVisible((visible) => !visible)}
+              style={{ alignSelf: 'flex-end', paddingVertical: 8 }}
+            >
+              <Text style={{ color: colors.navy, fontWeight: '700' }}>
+                {passwordVisible ? 'Hide password' : 'Show password'}
+              </Text>
+            </Pressable>
           </>
         ) : recoveryMessage ? (
           <Text style={[styles.subtitle, { marginBottom: 16 }]}>{recoveryMessage}</Text>
