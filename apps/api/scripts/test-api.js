@@ -14,6 +14,26 @@ const apiDirectory = path.resolve(scriptDirectory, '..');
 const serverPath = path.join(apiDirectory, 'backend', 'server.js');
 const testDirectory = fs.mkdtempSync(path.join(os.tmpdir(), 'studylink-api-test-'));
 const authSecret = 'studylink-api-test-secret-not-for-production';
+const postgresDataPathBlocker = path.join(testDirectory, 'postgres-data-path-blocker');
+fs.writeFileSync(postgresDataPathBlocker, '');
+const postgresBackendImport = spawnSync(process.execPath, [
+  '--input-type=module',
+  '-e',
+  "await import('./backend/lib/db.js')",
+], {
+  cwd: apiDirectory,
+  env: {
+    ...process.env,
+    DATABASE_URL: 'postgresql://postgres:unused@localhost:5432/studylink',
+    STUDYLINK_DATA_PATH: path.join(postgresDataPathBlocker, 'data.local.json'),
+  },
+  encoding: 'utf8',
+});
+assert.equal(
+  postgresBackendImport.status,
+  0,
+  `PostgreSQL mode must not initialize local JSON storage: ${postgresBackendImport.stderr}`,
+);
 const missingProductionSecret = spawnSync(process.execPath, [
   '--input-type=module',
   '-e',

@@ -74,11 +74,13 @@ function formatDay(date: string) {
   });
 }
 
-function StudentGroupJoinsChart({ analytics }: { analytics: LearningAnalytics }) {
+function GroupJoinsChart({ analytics, isAdmin }: { analytics: LearningAnalytics; isAdmin: boolean }) {
   const { theme, colors, styles, sizes, spacing } = useMobileTheme();
   const [chartWidth, setChartWidth] = useState(0);
   const sourceByDate = new Map((analytics.groupDaily || []).map((day) => [day.date, day.joins]));
-  const hasRecordedActivity = (analytics.groupsJoined || 0) > 0;
+  const hasGroupAnalytics = !isAdmin
+    || (typeof analytics.groupsJoined === 'number' && Array.isArray(analytics.groupDaily));
+  const hasRecordedActivity = hasGroupAnalytics && (analytics.groupsJoined || 0) > 0;
   const normalizedDaily = Array.from({ length: 30 }, (_, index) => {
     const date = new Date();
     date.setUTCHours(0, 0, 0, 0);
@@ -114,17 +116,23 @@ function StudentGroupJoinsChart({ analytics }: { analytics: LearningAnalytics })
     <View style={{ gap: spacing.gap, borderTopWidth: 1, borderTopColor: colors.border, paddingTop: spacing.section }}>
       <View>
         <Text accessibilityRole="header" maxFontSizeMultiplier={1.3} style={[styles.cardTitle, { fontSize: sizes.secondary, marginBottom: 2 }]}>
-          Groups you’ve joined
+          {isAdmin ? 'Student group activity' : 'Groups you’ve joined'}
         </Text>
         <Text maxFontSizeMultiplier={1.3} style={styles.subtitle}>
-          {hasRecordedActivity
-            ? `Daily group joins over the last ${analytics.periodDays} days`
-            : 'No group activity recorded yet. Join a study group to start the trend.'}
+          {!hasGroupAnalytics
+            ? 'Student group-join history is not included in administrator analytics.'
+            : hasRecordedActivity
+              ? `Daily ${isAdmin ? 'student group' : 'group'} joins over the last ${analytics.periodDays} days`
+              : isAdmin
+                ? 'No student group joins have been recorded yet.'
+                : 'No group activity recorded yet. Join a study group to start the trend.'}
         </Text>
       </View>
       <View
         accessible
-        accessibilityLabel={`Daily group joins over the last ${analytics.periodDays} days`}
+        accessibilityLabel={hasGroupAnalytics
+          ? `Daily ${isAdmin ? 'student group' : 'group'} joins over the last ${analytics.periodDays} days`
+          : 'Student group-join history is not included in administrator analytics'}
         onLayout={(event: LayoutChangeEvent) => setChartWidth(event.nativeEvent.layout.width)}
         style={{ height: chartHeight, position: 'relative', overflow: 'hidden' }}
       >
@@ -140,7 +148,7 @@ function StudentGroupJoinsChart({ analytics }: { analytics: LearningAnalytics })
                     maxFontSizeMultiplier={1.3}
                     style={{ position: 'absolute', left: 0, top: y - 8, width: plotLeft - 5, color: colors.secondary, fontSize: sizes.muted, lineHeight: sizes.mutedLineHeight, textAlign: 'right' }}
                   >
-                    {value}
+                    {hasGroupAnalytics ? value : ''}
                   </Text>
                 </View>
               );
@@ -151,14 +159,18 @@ function StudentGroupJoinsChart({ analytics }: { analytics: LearningAnalytics })
                 <View key={`group-date-${normalizedDaily[index].date}`} style={{ position: 'absolute', left: x, top: plotTop, width: 1, height: plotBottom - plotTop, backgroundColor: colors.border }} />
               );
             })}
-            {lineSegments(points, colors.blue, 'group-joins')}
-            {lineSegments(averagePoints, averageColor, 'group-average')}
-            {points.filter((_, index) => index % 7 === 0 || index === points.length - 1).map((point, index) => (
-              <View
-                key={`group-point-${index}`}
-                style={{ position: 'absolute', left: point.x - 3, top: point.y - 3, width: 6, height: 6, borderRadius: 3, backgroundColor: colors.blue, borderWidth: 1, borderColor: '#FFFFFF' }}
-              />
-            ))}
+            {hasGroupAnalytics ? (
+              <>
+                {lineSegments(points, colors.blue, 'group-joins')}
+                {lineSegments(averagePoints, averageColor, 'group-average')}
+                {points.filter((_, index) => index % 7 === 0 || index === points.length - 1).map((point, index) => (
+                  <View
+                    key={`group-point-${index}`}
+                    style={{ position: 'absolute', left: point.x - 3, top: point.y - 3, width: 6, height: 6, borderRadius: 3, backgroundColor: colors.blue, borderWidth: 1, borderColor: '#FFFFFF' }}
+                  />
+                ))}
+              </>
+            ) : null}
           </>
         ) : null}
       </View>
@@ -171,7 +183,7 @@ function StudentGroupJoinsChart({ analytics }: { analytics: LearningAnalytics })
       </View>
       <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: spacing.section }}>
         {[
-          { color: colors.blue, label: 'Daily joins' },
+          { color: colors.blue, label: isAdmin ? 'Student group joins' : 'Daily joins' },
           { color: averageColor, label: '7-day average' },
         ].map((item) => (
           <View key={item.label} style={{ flexDirection: 'row', alignItems: 'center', gap: 5 }}>
@@ -183,13 +195,15 @@ function StudentGroupJoinsChart({ analytics }: { analytics: LearningAnalytics })
       <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: spacing.gap }}>
         <View style={[styles.dashboardMetric, { flex: 1, minWidth: 120 }]}>
           <Text maxFontSizeMultiplier={1.3} style={{ color: colors.ink, fontSize: sizes.sectionTitle, fontWeight: '800' }}>
-            {analytics.groupsJoined || 0}
+            {hasGroupAnalytics ? analytics.groupsJoined || 0 : '—'}
           </Text>
-          <Text maxFontSizeMultiplier={1.3} style={{ color: colors.secondary, fontSize: sizes.muted }}>Groups joined</Text>
+          <Text maxFontSizeMultiplier={1.3} style={{ color: colors.secondary, fontSize: sizes.muted }}>
+            {isAdmin ? 'Student group joins' : 'Groups joined'}
+          </Text>
         </View>
         <View style={[styles.dashboardMetric, { flex: 1, minWidth: 120 }]}>
           <Text maxFontSizeMultiplier={1.3} style={{ color: colors.blue, fontSize: sizes.sectionTitle, fontWeight: '800' }}>
-            {hasRecordedActivity ? Math.round(latestAverage) : '—'}
+            {hasGroupAnalytics && hasRecordedActivity ? Math.round(latestAverage) : '—'}
           </Text>
           <Text maxFontSizeMultiplier={1.3} style={{ color: colors.secondary, fontSize: sizes.muted }}>7-day average</Text>
         </View>
@@ -212,6 +226,7 @@ export function LearningActivityChart({ analytics, isAdmin }: LearningActivityCh
   const learningEvents = isAdmin ? analytics.totalViews : analytics.totalViews + (analytics.courseOpens || 0);
   const hasRecordedActivity = learningEvents > 0 || dailyActivity.some((day) => day.views > 0);
   const activeLearningDays = dailyActivity.filter((day) => day.views > 0).length;
+  const useIllustrativeTrend = activeLearningDays < 3;
   const topItems = isAdmin ? analytics.topMaterials : analytics.topCourses || [];
   const normalizedDaily = Array.from({ length: 30 }, (_, index) => {
     const date = new Date();
@@ -222,7 +237,7 @@ export function LearningActivityChart({ analytics, isAdmin }: LearningActivityCh
   });
   const chartDaily = normalizedDaily.map((day, index) => ({
     ...day,
-    views: hasRecordedActivity ? day.views : illustrativeLearningActivityPreview[index] || 0,
+    views: useIllustrativeTrend ? illustrativeLearningActivityPreview[index] || 0 : day.views,
   }));
   const maxViews = Math.max(1, ...chartDaily.map((day) => day.views));
   const topMaterialViews = Math.max(1, ...topItems.map((item) => item.views));
@@ -236,7 +251,7 @@ export function LearningActivityChart({ analytics, isAdmin }: LearningActivityCh
   const chartDates = normalizedDaily.length > 1
     ? [...new Set([0, Math.floor((normalizedDaily.length - 1) / 2), normalizedDaily.length - 1])]
     : [0];
-  const actualPoints = chartDaily.map((day, index) => ({
+  const activityPoints = chartDaily.map((day, index) => ({
     x: plotLeft + (chartDaily.length > 1 ? index * plotWidth / (chartDaily.length - 1) : plotWidth / 2),
     y: plotBottom - day.views * (plotBottom - plotTop) / maxViews,
   }));
@@ -250,10 +265,8 @@ export function LearningActivityChart({ analytics, isAdmin }: LearningActivityCh
     };
   });
   const trendColor = theme === 'dark' ? '#F2A7C2' : '#F4AFC1';
-  const latestAverageWindow = chartDaily.slice(-7);
-  const latestAverage = latestAverageWindow.length
-    ? latestAverageWindow.reduce((total, day) => total + day.views, 0) / latestAverageWindow.length
-    : 0;
+  const latestActualDays = normalizedDaily.slice(-7);
+  const latestActualAverage = latestActualDays.reduce((total, day) => total + day.views, 0) / latestActualDays.length;
   const metrics = isAdmin
     ? [
       { label: 'Student opens', value: analytics.totalViews },
@@ -274,9 +287,11 @@ export function LearningActivityChart({ analytics, isAdmin }: LearningActivityCh
             {isAdmin ? 'Student material activity' : 'Your learning activity'}
           </Text>
           <Text maxFontSizeMultiplier={1.3} style={styles.subtitle}>
-            {hasRecordedActivity
-              ? `${isAdmin ? 'Learning material' : 'Course and resource'} opens over the last ${analytics.periodDays} days`
-              : 'Illustrative preview — real peaks appear as learning activity is recorded.'}
+            {useIllustrativeTrend
+              ? hasRecordedActivity
+                ? 'Limited history — illustrative trend shown; the counts above reflect actual activity.'
+                : 'Illustrative preview — real peaks appear as learning activity is recorded.'
+              : `${isAdmin ? 'Learning material' : 'Course and resource'} opens over the last ${analytics.periodDays} days`}
           </Text>
         </View>
         <View style={{ borderRadius: 999, paddingHorizontal: 10, minHeight: 28, justifyContent: 'center', backgroundColor: '#E8EDF8' }}>
@@ -303,7 +318,7 @@ export function LearningActivityChart({ analytics, isAdmin }: LearningActivityCh
         </Text>
         <View
           accessible
-          accessibilityLabel={`Daily ${isAdmin ? 'learning material' : 'learning'} activity and the seven-day average over the last ${analytics.periodDays} days${hasRecordedActivity ? '' : ', illustrative preview'}`}
+          accessibilityLabel={`Daily ${isAdmin ? 'learning material' : 'learning'} activity and the seven-day average over the last ${analytics.periodDays} days${useIllustrativeTrend ? ', illustrative trend due to limited history' : ''}`}
           onLayout={(event: LayoutChangeEvent) => setChartWidth(event.nativeEvent.layout.width)}
           style={{ height: chartHeight, position: 'relative', overflow: 'hidden' }}
         >
@@ -330,9 +345,9 @@ export function LearningActivityChart({ analytics, isAdmin }: LearningActivityCh
                   <View key={`vertical-${normalizedDaily[index]?.date ?? index}`} style={{ position: 'absolute', left: x, top: plotTop, width: 1, height: plotBottom - plotTop, backgroundColor: colors.border }} />
                 );
               })}
-              {lineSegments(actualPoints, colors.ink, 'actual')}
+              {lineSegments(activityPoints, colors.ink, 'activity')}
               {lineSegments(averagePoints, trendColor, 'average')}
-              {actualPoints.filter((_, index) => index % 7 === 0 || index === actualPoints.length - 1).map((point, index) => (
+              {activityPoints.filter((_, index) => index % 7 === 0 || index === activityPoints.length - 1).map((point, index) => (
                 <View
                   key={`point-${index}`}
                   style={{
@@ -363,8 +378,8 @@ export function LearningActivityChart({ analytics, isAdmin }: LearningActivityCh
         </View>
         <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: spacing.section, marginTop: spacing.gap }}>
           {[
-            { color: colors.ink, label: isAdmin ? 'Daily opens' : 'Daily learning activity' },
-            { color: trendColor, label: '7-day average' },
+            { color: colors.ink, label: useIllustrativeTrend ? 'Illustrative trend' : isAdmin ? 'Daily opens' : 'Daily learning activity' },
+            { color: trendColor, label: useIllustrativeTrend ? 'Illustrative 7-day average' : '7-day average' },
           ].map((item) => (
             <View key={item.label} style={{ flexDirection: 'row', alignItems: 'center', gap: 5 }}>
               <View style={{ width: 18, height: 3, borderRadius: 2, backgroundColor: item.color }} />
@@ -377,20 +392,20 @@ export function LearningActivityChart({ analytics, isAdmin }: LearningActivityCh
         <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: spacing.gap, marginTop: spacing.gap }}>
           <View style={[styles.dashboardMetric, { flex: 1, minWidth: 120 }]}>
             <Text maxFontSizeMultiplier={1.3} style={{ color: colors.ink, fontSize: sizes.sectionTitle, fontWeight: '800' }}>
-              {chartDaily[chartDaily.length - 1]?.views || 0}
+              {normalizedDaily[normalizedDaily.length - 1]?.views || 0}
             </Text>
             <Text maxFontSizeMultiplier={1.3} style={{ color: colors.secondary, fontSize: sizes.muted }}>{isAdmin ? 'Daily opens' : 'Daily learning activity'}</Text>
           </View>
           <View style={[styles.dashboardMetric, { flex: 1, minWidth: 120 }]}>
             <Text maxFontSizeMultiplier={1.3} style={{ color: trendColor, fontSize: sizes.sectionTitle, fontWeight: '800' }}>
-              {Math.round(latestAverage)}
+              {Math.round(latestActualAverage)}
             </Text>
             <Text maxFontSizeMultiplier={1.3} style={{ color: colors.secondary, fontSize: sizes.muted }}>7-day average</Text>
           </View>
         </View>
       </View>
 
-      {!isAdmin ? <StudentGroupJoinsChart analytics={analytics} /> : null}
+      <GroupJoinsChart analytics={analytics} isAdmin={isAdmin} />
 
       <View>
         <Text maxFontSizeMultiplier={1.3} style={[styles.cardTitle, { fontSize: sizes.secondary, marginBottom: spacing.gap }]}>

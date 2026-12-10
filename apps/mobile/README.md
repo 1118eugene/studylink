@@ -15,6 +15,22 @@ Metro resolves native dependencies from the mobile workspace before the workspac
 
 Android builds are native React Native APKs, separate from the browser-based PWA. To build for the Android emulator, set `EXPO_PUBLIC_API_URL=http://10.0.2.2:4000` and run `.\gradlew.bat clean assembleRelease` from `apps/mobile/android`. For a real Android phone, use the computer's reachable LAN address or a deployed HTTPS API instead. Release signing credentials are supplied with `STUDYLINK_RELEASE_KEYSTORE`, `STUDYLINK_RELEASE_PASSWORD`, and optionally `STUDYLINK_RELEASE_KEY_ALIAS`; keep the keystore and its password outside the repository and back up both securely. The EAS `preview` profile is configured for internal distribution and `production` for store distribution; remote EAS builds also require an Expo project association and authenticated EAS account.
 
+### Android emulator Fast Refresh
+
+Install the debug app once; it loads JavaScript from Metro, so normal source edits refresh without restarting Android Studio or rebuilding the APK. Keep the local API running and set `EXPO_PUBLIC_API_URL=http://10.0.2.2:4000` in the ignored `apps/mobile/.env.local` file. From the workspace root, run:
+
+```powershell
+$env:JAVA_HOME = 'C:\Program Files\Android\Android Studio\jbr'
+$env:ANDROID_HOME = "$env:LOCALAPPDATA\Android\Sdk"
+$env:ANDROID_SDK_ROOT = $env:ANDROID_HOME
+$env:PATH = "$env:JAVA_HOME\bin;$env:ANDROID_HOME\platform-tools;$env:PATH"
+.\apps\mobile\android\gradlew.bat -p .\apps\mobile\android installDebug -PnewArchEnabled=false
+adb reverse tcp:8081 tcp:8081
+npm run dev:mobile
+```
+
+Leave Metro running while editing. Fast Refresh applies JavaScript and style changes; native dependency or Android configuration changes still require a new debug build.
+
 The APK installed by `build-phone.ps1` is a standalone native app and does not need USB, Expo Go, or Metro to run. Its API URL is selected from `STUDYLINK_API_URL`, then `EXPO_PUBLIC_API_URL`, then `apps/mobile/.env`; set one to a deployed HTTPS API for use away from the development computer. If none is configured, the script uses the computer's Wi-Fi address for a local API, which requires the phone and computer to remain on the same network and the API server to stay running.
 
 ## Implemented mobile flow
