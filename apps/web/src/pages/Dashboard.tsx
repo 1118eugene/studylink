@@ -436,6 +436,7 @@ function LearningActivityPanel({ analytics, isAdmin }: { analytics: LearningAnal
   const learningEvents = isAdmin ? analytics.totalViews : analytics.totalViews + (analytics.courseOpens || 0);
   const hasRecordedActivity = learningEvents > 0 || dailyActivity.some((day) => day.views > 0);
   const activeLearningDays = dailyActivity.filter((day) => day.views > 0).length;
+  const useIllustrativeTrend = activeLearningDays < 3;
   const topItems = isAdmin ? analytics.topMaterials : analytics.topCourses || [];
   const normalizedDaily = Array.from({ length: 30 }, (_, index) => {
     const date = new Date();
@@ -446,7 +447,7 @@ function LearningActivityPanel({ analytics, isAdmin }: { analytics: LearningAnal
   });
   const chartDaily = normalizedDaily.map((day, index) => ({
     ...day,
-    views: hasRecordedActivity ? day.views : illustrativeLearningActivityPreview[index] || 0,
+    views: useIllustrativeTrend ? illustrativeLearningActivityPreview[index] || 0 : day.views,
   }));
   const maxViews = Math.max(1, ...chartDaily.map((day) => day.views));
   const tickSteps = Math.min(3, maxViews);
@@ -471,7 +472,7 @@ function LearningActivityPanel({ analytics, isAdmin }: { analytics: LearningAnal
   };
   const linePath = getSmoothPath(chartDaily.map((day) => day.views));
   const averagePath = getSmoothPath(movingAverage);
-  const dateLabels = [...new Set([0, 5, 11, 17, 23, 29]
+  const dateLabels = [...new Set([0, Math.floor((normalizedDaily.length - 1) / 2), normalizedDaily.length - 1]
     .filter((index) => index < normalizedDaily.length))]
     .map((index) => normalizedDaily[index])
     .filter((day): day is LearningAnalytics['daily'][number] => Boolean(day));
@@ -479,7 +480,7 @@ function LearningActivityPanel({ analytics, isAdmin }: { analytics: LearningAnal
   const topViews = Math.max(1, ...topItems.map((item) => item.views));
   const metricItems = isAdmin
     ? [
-      { value: analytics.totalViews, label: 'Student material opens' },
+      { value: analytics.totalViews, label: 'Student opens' },
       { value: analytics.activeLearners || 0, label: 'Active students' },
       { value: analytics.uniqueMaterials, label: 'Materials viewed' },
     ]
@@ -494,9 +495,11 @@ function LearningActivityPanel({ analytics, isAdmin }: { analytics: LearningAnal
       <div className="section-header dashboard-learning-activity-header">
         <div>
           <h2 id="learning-activity-heading">{isAdmin ? 'Student material activity' : 'Your learning activity'}</h2>
-          <p>{hasRecordedActivity
-            ? `${isAdmin ? 'Learning material' : 'Course and resource'} opens over the last ${analytics.periodDays} days`
-            : 'Illustrative preview — real peaks appear as learning activity is recorded.'}</p>
+          <p>{useIllustrativeTrend
+            ? hasRecordedActivity
+              ? 'Limited history — illustrative trend shown; the counts above reflect actual activity.'
+              : 'Illustrative preview — real peaks appear as learning activity is recorded.'
+            : `${isAdmin ? 'Learning material' : 'Course and resource'} opens over the last ${analytics.periodDays} days`}</p>
         </div>
         <span className="panel-pill">Last 30 days</span>
       </div>
@@ -515,7 +518,7 @@ function LearningActivityPanel({ analytics, isAdmin }: { analytics: LearningAnal
             className="dashboard-learning-chart"
             viewBox={`0 0 ${chartWidth} ${chartHeight}`}
             role="img"
-            aria-label={`Daily ${isAdmin ? 'learning material' : 'learning'} activity over the last ${analytics.periodDays} days${hasRecordedActivity ? '' : ', illustrative preview'}`}
+            aria-label={`Daily ${isAdmin ? 'learning material' : 'learning'} activity over the last ${analytics.periodDays} days${useIllustrativeTrend ? ', illustrative trend due to limited history' : ''}`}
           >
             {Array.from({ length: tickSteps + 1 }, (_, step) => {
               const y = top + step * (bottom - top) / tickSteps;
@@ -549,12 +552,12 @@ function LearningActivityPanel({ analytics, isAdmin }: { analytics: LearningAnal
             })}
           </svg>
           <div className="dashboard-learning-chart-legend" aria-label="Chart legend">
-            <span className="dashboard-learning-legend-item is-daily">{isAdmin ? 'Daily opens' : 'Daily learning activity'}</span>
-            <span className="dashboard-learning-legend-item is-average">7-day average</span>
+            <span className="dashboard-learning-legend-item is-daily">{useIllustrativeTrend ? 'Illustrative trend' : isAdmin ? 'Daily opens' : 'Daily learning activity'}</span>
+            <span className="dashboard-learning-legend-item is-average">{useIllustrativeTrend ? 'Illustrative 7-day average' : '7-day average'}</span>
           </div>
           <div className="dashboard-learning-series-values" aria-label="Latest chart values">
-            <span><strong>{isAdmin ? 'Daily opens' : 'Daily learning activity'}</strong>: {chartDaily[chartDaily.length - 1]?.views || 0}</span>
-            <span><strong>7-day average</strong>: {Math.round(movingAverage[movingAverage.length - 1] || 0)}</span>
+            <span><strong>{isAdmin ? 'Daily opens' : 'Daily learning activity'}</strong>: {normalizedDaily[normalizedDaily.length - 1]?.views || 0}</span>
+            <span><strong>7-day average</strong>: {Math.round(normalizedDaily.slice(-7).reduce((total, day) => total + day.views, 0) / 7)}</span>
           </div>
         </div>
         <div className="dashboard-learning-top">

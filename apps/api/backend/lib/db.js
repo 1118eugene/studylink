@@ -355,7 +355,7 @@ function localRows(rows) {
   return Promise.resolve({ rows });
 }
 
-let localState = loadLocalData();
+let localState = useLocalStore ? loadLocalData() : null;
 
 let pool = null;
 if (!useLocalStore) {
