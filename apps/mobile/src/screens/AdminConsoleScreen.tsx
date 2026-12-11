@@ -384,7 +384,7 @@ export function AdminConsoleScreen() {
       </View>
       <ScrollView style={[styles.screen, styles.dashboardSheet]} contentContainerStyle={[styles.content, { paddingTop: spacing.section, paddingHorizontal: spacing.page }]}>
 
-      <ScrollView horizontal accessibilityRole="tablist" showsHorizontalScrollIndicator={false} style={{ marginBottom: 12 }} contentContainerStyle={{ flexDirection: 'row', gap: 8, paddingRight: 8 }}>
+      <View accessibilityRole="tablist" style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginBottom: 12 }}>
         {visibleSections.map((item) => (
           <Pressable
             key={item.key}
@@ -406,7 +406,7 @@ export function AdminConsoleScreen() {
             <Text maxFontSizeMultiplier={1.3} style={{ color: colors.ink, fontWeight: '700' }}>{item.label}</Text>
           </Pressable>
         ))}
-      </ScrollView>
+      </View>
 
       {section === 'overview' ? (
         <View style={[styles.dashboardSectionHeading, { marginTop: 0 }]}>
